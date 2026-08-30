@@ -23,8 +23,7 @@ from .exceptions import PushNotificationCheckFailed, PushNotificationException, 
 from .push_notification_services import unified_push, unified_push_encrpted, apn, firebase
 from configuration.models import AppSetting
 
-logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("app")
 
 
 def isValidBbox(x1, y1, x2, y2):

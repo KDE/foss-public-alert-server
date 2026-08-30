@@ -7,8 +7,7 @@ from datetime import datetime, timezone
 from subscriptionHandler.models import ConnectionFlag
 from ..exceptions import PushNotificationTimeoutException
 
-logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("app")
 
 def setTimeoutFlag(distributor_url:str, error_msg:str) -> None:
     """

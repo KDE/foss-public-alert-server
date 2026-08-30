@@ -20,8 +20,7 @@ from alertHandler.embedded_CAP_parser import EmbeddedCAPParser
 from . import source_feeds_aggegator
 from .models import CAPFeedSource
 
-logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("app")
 
 def compare(compare_description, old_entry, new_entry) -> bool:
     """

@@ -13,8 +13,7 @@ from .push_tools import checkTimeoutFlag, setTimeoutFlag
 
 from ..exceptions import PushNotificationException, PushNotificationTimeoutException, PushNotificationExpiredException
 
-logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("app")
 
 session = Session()
 

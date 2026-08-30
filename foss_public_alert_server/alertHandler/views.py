@@ -15,8 +15,7 @@ from django.views.decorators.http import require_http_methods
 from .models import Alert
 from subscriptionHandler.models import Subscription # has to be so because of django
 
-logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("app")
 
 @require_http_methods(["GET"])
 def get_alert_cap_data(request, identifier):
