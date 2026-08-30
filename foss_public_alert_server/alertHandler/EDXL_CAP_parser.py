@@ -49,15 +49,20 @@ class EDXLCAPParser(AbstractCAPParser):
 
         feed: ET.Element = ET.fromstring(response.text)
         for entry in feed.findall('{urn:oasis:names:tc:emergency:EDXL:DE:1.0}contentObject'):
-            alert_xml = entry.find('{urn:oasis:names:tc:emergency:EDXL:DE:1.0}xmlContent')[0][0]
+            xml_content = entry.find('{urn:oasis:names:tc:emergency:EDXL:DE:1.0}xmlContent')
+            if xml_content is None or len(xml_content) == 0 or len(xml_content[0]) == 0:
+                logger.warning(f"{self.feed_source.source_id} - contentObject without CAP payload, skipping")
+                continue
+            alert_xml = xml_content[0][0]
             info_xml = alert_xml.find('{urn:oasis:names:tc:emergency:cap:1.2}info')
-            onset = info_xml.find('{urn:oasis:names:tc:emergency:cap:1.2}onset')
-            expires = info_xml.find('{urn:oasis:names:tc:emergency:cap:1.2}expires')
-            # make sure the onset exists before checking if we need the workaround
-            if not onset is None:
-                # workaround for au-wa-dfes-en. if the onset time matches the expiry time, just remove the expiry element
-                if onset.text == expires.text:
-                    info_xml.remove(expires)
+            if info_xml is not None:
+                onset = info_xml.find('{urn:oasis:names:tc:emergency:cap:1.2}onset')
+                expires = info_xml.find('{urn:oasis:names:tc:emergency:cap:1.2}expires')
+                # make sure the onset exists before checking if we need the workaround
+                if onset is not None and expires is not None:
+                    # workaround for au-wa-dfes-en. if the onset time matches the expiry time, just remove the expiry element
+                    if onset.text == expires.text:
+                        info_xml.remove(expires)
 
             cap_data = ET.tostring(alert_xml, 'unicode')
             # add alert to database

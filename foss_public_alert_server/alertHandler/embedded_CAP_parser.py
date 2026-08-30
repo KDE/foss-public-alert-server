@@ -49,7 +49,11 @@ class EmbeddedCAPParser(AbstractCAPParser):
 
         feed: ET.Element = ET.fromstring(response.text)
         for entry in feed.findall('{http://www.w3.org/2005/Atom}entry'):
-            alert_xml = entry.find('{http://www.w3.org/2005/Atom}content')[0]
-            cap_data = ET.tostring(alert_xml, 'unicode')
-            # add alert to database
-            self.addAlert(cap_data=cap_data)
+            content = entry.find('{http://www.w3.org/2005/Atom}content')
+            if content is not None and len(content) > 0:
+                alert_xml =content[0]
+                cap_data = ET.tostring(alert_xml, 'unicode')
+                # add alert to database
+                self.addAlert(cap_data=cap_data)
+            else:
+                logger.warning(f"{self.feed_source.source_id} - entry without content, skipping")
