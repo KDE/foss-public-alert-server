@@ -16,7 +16,6 @@ import socket
 from django.conf import settings
 from django.core.files.uploadedfile import SimpleUploadedFile
 
-from celery import shared_task
 
 from lib.cap import CAPException
 from .exceptions import AlertExpiredException, DatabaseWritingException, AlertParameterException, \
@@ -63,7 +62,6 @@ class AbstractCAPParser(ABC):
         """
         pass
 
-    @shared_task(name="get_feed")
     def get_feed(self) -> None:
         """
         get the feed and process the data
