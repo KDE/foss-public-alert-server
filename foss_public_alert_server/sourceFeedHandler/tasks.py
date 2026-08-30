@@ -29,7 +29,7 @@ def compare(compare_description, old_entry, new_entry) -> bool:
     Compare two values and return True if there are different,
     False if they have the same value
     """
-    if old_entry != new_entry and old_entry is not None:
+    if old_entry != new_entry:
         # something changed
         logger.info(f"{compare_description} changed - {old_entry} is now {new_entry}")
         return True
@@ -59,7 +59,7 @@ def store_feeds_in_database(feeds: json):
                 something_changed |= compare("code", current_entry.code, feed["source"]["byLanguage"][0]["code"])
                 something_changed |= compare("name", current_entry.name, feed["source"]["byLanguage"][0]["name"])
                 something_changed |= compare("logo", current_entry.logo, feed["source"]["byLanguage"][0]["logo"])
-                something_changed |= compare("guid", current_entry.guid, feed["source"].get("guid", ""))
+                something_changed |= compare("guid", current_entry.guid, feed["source"].get("guid"))
                 something_changed |= compare("register_url", current_entry.register_url, feed["source"].get("registerUrl"))
                 something_changed |= compare("source_is_official", current_entry.source_is_official, feed["source"]["sourceIsOfficial"])
                 something_changed |= compare("cap_alert_feed", current_entry.cap_alert_feed, feed["source"]["capAlertFeed"])
