@@ -1,14 +1,17 @@
 # SPDX-FileCopyrightText: Nucleus <nucleus-ffm@posteo.de>
 # SPDX-License-Identifier: AGPL-3.0-or-later
-
+import json
 import os
+import tempfile
 import logging
+
 from datetime import datetime, timezone
 from django.conf import settings
 from django.test import TestCase
 from sourceFeedHandler.models import CAPFeedSource
+from pathlib import Path
+from unittest import mock
 
-from .exceptions import AlertExpiredException
 from .models import Alert
 from .abstract_CAP_parser import AbstractCAPParser
 from .XML_CAP_parser import XMLCAPParser
@@ -161,3 +164,42 @@ class AlertHandlerCAPParserTestsCase(TestCase):
 
         abstract_cap_parser.addAlert()
         self.assertEqual(Alert.objects.count(), 0)
+
+    def test_load_geocode_valid(self):
+        abstract_cap_parser = self.create_test_class_instance()
+        expected_file = Path(settings.BASE_DIR) / 'alertHandler/data/EMMA_ID/AT001.geojson'
+        with open(expected_file) as f:
+            expected_json = json.load(f)
+        self.assertEqual(abstract_cap_parser.load_geocode('EMMA_ID', 'AT001'), expected_json)
+
+
+    def test_load_geocode_invalid(self):
+        """
+        Test that a malicious path can not access file outside the allowed directory
+        """
+        abstract_cap_parser = self.create_test_class_instance()
+        test_geojson = {'type': 'Feature',
+                        'geometry': {'type': 'Polygon', 'coordinates': []},
+                        'properties': {}
+                    }
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            temp_path = Path(tmp_dir)
+            data_root = temp_path / 'alertHandler' / 'data'
+            data_root.mkdir(parents=True, exist_ok=True)
+            (data_root / 'EMMA_ID').mkdir(parents=True)
+            secret_file = temp_path / 'alertHandler' / 'secret.geojson'
+            secret_file.write_text(json.dumps(test_geojson), encoding='utf-8')
+
+            with mock.patch('alertHandler.abstract_CAP_parser.settings.BASE_DIR', temp_path):
+                # ".." in either component must not escape alertHandler/data
+                self.assertIsNone(abstract_cap_parser.load_geocode('..', 'secret'))
+                self.assertIsNone(abstract_cap_parser.load_geocode('EMMA_ID', '../../secret'))
+                 # absolute code names or values must not discard the data root
+                self.assertIsNone(abstract_cap_parser.load_geocode(str(temp_path / 'alertHandler'), 'secret'))
+                self.assertIsNone(abstract_cap_parser.load_geocode(
+                 'EMMA_ID', str(secret_file.with_suffix(''))))
+                 # symlinks inside the data directory must not point outside it
+                (data_root / 'EMMA_ID' / 'link.geojson').symlink_to(secret_file)
+                self.assertIsNone(abstract_cap_parser.load_geocode('EMMA_ID', 'link'))
+                # invalid path components must be rejected instead of raising
+                self.assertIsNone(abstract_cap_parser.load_geocode('EMMA_ID', 'AT001\x00evil'))
