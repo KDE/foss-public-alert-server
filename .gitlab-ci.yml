@@ -15,7 +15,7 @@ include:
 dependency_scan:
   stage: test
   image:
-    name: aquasec/trivy:latest
+    name: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 #v0.77.0
     entrypoint: [""]
   script:
     - echo "Running Trivy scan..."
@@ -38,13 +38,13 @@ autotest:
      POSTGRES_USER: postgres
      POSTGRES_PASSWORD: password
   services:
-    - name: postgis/postgis:14-3.2
+    - name: postgis/postgis:14-3.2@sha256:23cf687e825ded53a98cf15200314b4b12e64f0cf5baa7a75666677447ae4c17
       alias: db
       variables:
         POSTGRES_DB: foss-public-alert-server
-    - name: rabbitmq:4.2
+    - name: rabbitmq:4.2@sha256:d5a5402953e3993bf0baf91a4fc960854623c659fe1172ea403da735923d70b2
       alias: amqp
-  image: python:3.12-trixie
+  image: python:3.12-trixie@sha256:0c2998a13d94a4afaaaf4613890a9cc9eabc65992d4d24931e3b35fa9c5ab0a5
   tags:
     - Linux
   before_script:
