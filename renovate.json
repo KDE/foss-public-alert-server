@@ -1,0 +1,54 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    ":dependencyDashboard"
+  ],
+  "timezone": "Europe/Berlin",
+  "schedule": ["on monday"],
+  "prConcurrentLimit": 5,
+  "labels": ["dependencies"],
+  "pinDigests": true,
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": ["on the first day of the month"]
+  },
+  "packageRules": [
+    {
+      "description": "Group all container image digest refreshes into one MR",
+      "matchDatasources": ["docker"],
+      "matchUpdateTypes": ["digest"],
+      "groupName": "container image digests"
+    },
+    {
+      "description": "celery / kombu do not support RabbitMQ >= 4.3 yet - see FIXME in the compose files",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["rabbitmq"],
+      "allowedVersions": "<4.3"
+    },
+    {
+      "description": "Django is constrained to the 5.2 series by pyproject.toml",
+      "matchManagers": ["pep621"],
+      "matchPackageNames": ["django"],
+      "allowedVersions": "<6.0"
+    },
+    {
+      "description": "gdal must match libgdal from the python:3.12-trixie base image",
+      "matchManagers": ["pep621"],
+      "matchPackageNames": ["gdal"],
+      "allowedVersions": "<3.11"
+    },
+    {
+      "description": "Python runtime is pinned by the base images",
+      "matchManagers": ["pep621"],
+      "matchDepTypes": ["requires-python"],
+      "enabled": false
+    },
+    {
+      "description": "Group Python dependency updates to keep MR count low",
+      "matchManagers": ["pep621"],
+      "matchUpdateTypes": ["minor", "patch", "pin", "digest"],
+      "groupName": "python dependencies"
+    }
+  ]
+}
