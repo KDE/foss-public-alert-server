@@ -537,7 +537,7 @@
         "authorEmail": "jmauro.rezende@inmet.gov.br",
         "sourceIsOfficial": true,
         "capAlertFeed": "https://idapfile.mdr.gov.br/idap/api/rss/cap",
-        "capAlertFeedStatus": "operating",
+        "capAlertFeedStatus": "feed is very slow and blocks the worker",
         "authorityCountry": "br",
         "authorityAbbrev": "sedec",
         "feedSource": "FPAS",
