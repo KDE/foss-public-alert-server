@@ -3,7 +3,7 @@
 openapi: 3.1.0
 info:
   title: "FOSS Public Alert Server API"
-  version: '1.0.0'
+  version: '0.2.0'
   description: 'This is the API for the FOSS Public Alert Server. The server is in an early testing phase, and the API may change in the near future.'
   termsOfService: 'https://invent.kde.org/webapps/foss-public-alert-server/-/wikis/Terms-of-Service'
   contact:
@@ -19,6 +19,7 @@ tags:
   - name: Alerts
   - name: Alert Sources
   - name: Config
+  - name: Monitoring
 
 paths:
   /subscription/:
@@ -48,20 +49,9 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  token:
-                    type: string
-                    example: "successfully subscribed"
-                  subscription_id:
-                    type: string
-                    description: The ID of the subscription to allow the client to unsubscribe. This ID should be stored by the client.
-                    example: "exampleSubscriptionID"
-                  confirmation_id:
-                    type: string
-                    description: A unique identifier also present in the push notification sent as a response of this.
+                $ref: '#/components/schemas/subscription_response'
         '400':
-          description: "Missing required parameters, unsupported or dysfunctional push endpoint, invalid geographic bounding box."
+          description: "Missing required parameters, unsupported or dysfunctional push endpoint, invalid geographic bounding box, invalid or blocked UnifiedPush token, unknown VAPID key."
         '405':
           description: "Wrong http method"
     delete:
@@ -75,27 +65,26 @@ paths:
           required: true
           schema:
             type: string
+            format: uuid
       responses:
         '200':
           description: "Client successfully removed"
           content:
-            application/json:
+            text/plain:
               schema:
-                type: object
-                properties:
-                  token:
-                    type: string
-                    example: "successfully unsubscribed"
+                type: string
+                example: "successfully unsubscribed"
         '400':
-          description: "Invalid input"
+          description: "Invalid subscription id"
+        '404':
+          description: "Subscription not found"
         '405':
           description: "Wrong http method"
-        '422':
-          description: "Validation exception"
-
     put:
       summary: Update a subscription
-      description: Update a subscription and renew optionally the used tokens
+      description: Update a subscription. Used to refresh the heartbeat of the subscription so it does not expire,
+        and to renew the notification tokens if necessary. For UNIFIED_PUSH subscriptions an empty body is allowed
+        if only the heartbeat should be refreshed.
       tags:
         - Subscription
       parameters:
@@ -104,38 +93,36 @@ paths:
           required: true
           schema:
             type: string
-        - in: query
-          name: token
-          required: false
-          schema:
-            type: string
+            format: uuid
+      requestBody:
+        description: Updated subscription data. All fields are optional. The fields required depend on the push service
+          of the subscription, see `new_subscription` for details.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/update_subscription'
+        required: false
       responses:
         '200':
           description: "Subscription successfully updated"
           content:
-            application/json:
+            text/plain:
               schema:
-                type: object
-                properties:
-                  token:
-                    type: string
-                    example: "successfully updated"
+                type: string
+                example: "Subscription successfully updated"
         '400':
-          description: "Invalid input"
+          description: "Invalid or missing parameters, invalid UnifiedPush token, error while updating the push notification config"
         '401':
-          description: Unknown or invalid VAPID public key, either provided in this request or as part of the existing subscription.
-            This can happen as part of VAPID key rotations, clients are expected to retrieve the current VAPID key in this case and
+          description: Unknown or invalid VAPID public key, either provided in this request or still stored in the existing subscription.
+            This can happen as part of VAPID key rotations, clients are expected to retrieve the current VAPID key first and
             update the subscription accordingly.
         '404':
-          description: "Subscription has expired. You must register again!"
+          description: "The subscription does not exist or has expired. You must register again!"
         '405':
           description: "Wrong http method"
-        '422':
-          description: "Validation exception"
-
     get:
       summary: fetch push configuration
-      description: fetch config for push notifications e.g. the vapid key for webpush
+      description: fetch config for push notifications, e.g. the VAPID public key needed for webpush.
       tags:
         - Subscription
       parameters:
@@ -144,10 +131,11 @@ paths:
           required: true
           schema:
             type: string
+            enum: [ "webpush" ]
           example: "webpush"
       responses:
         '200':
-          description: "successfully fetch config"
+          description: "successfully fetched configuration"
           content:
             application/json:
               schema:
@@ -160,13 +148,12 @@ paths:
           description: "Invalid input"
         '405':
           description: "Wrong http method"
-        '422':
-          description: "Validation exception"
 
   /alert/{UUID}:
     get:
       summary: Get one alert
-      description: Retrieve a specific alert using the provided alert ID. The alert follows the Common Alerting Protocol (CAP) Version 1.2.
+      description: Retrieve the CAP (Common Alerting Protocol, version 1.2) XML document for a specific alert.
+        The actual document is served as a media file, this endpoint issues a permanent redirect to it.
       tags:
         - Alerts
       parameters:
@@ -175,24 +162,27 @@ paths:
           required: true
           schema:
             type: string
+            format: uuid
       responses:
-        '200':
-          description: "CAP alert data"
-          content:
-            application/xml:
+        '301':
+          description: "Permanent redirect to the stored CAP XML document. The target URL is provided in the `Location` header. The document follows the Common Alerting Protocol (CAP) format version 1.2, see `alert_response` for a description of its fields."
+          headers:
+            Location:
+              description: "URL of the stored CAP XML document"
               schema:
-                $ref: '#/components/schemas/alert_response'
+                type: string
         '400':
-          description: "Invalid input"
+          description: "Alert without CAP data"
+        '404':
+          description: "No such alert"
         '405':
           description: "Wrong http method"
-        '422':
-          description: "Validation exception"
 
   /alert/all:
     get:
-      summary: Get all alerts for a subscription ID
-      description: Retrieve all alerts for a given subscription ID.
+      summary: Get all alerts for a subscription
+      description: Retrieve the identifiers of all alerts intersecting the bounding box of the given subscription. The
+        returned identifiers can be used with `/alert/{UUID}` to download the corresponding CAP documents.
       tags:
         - Alerts
       parameters:
@@ -201,25 +191,31 @@ paths:
           required: true
           schema:
             type: string
+            format: uuid
           description: "The subscription id"
       responses:
         '200':
-          description: "All CAP alerts for the subscription"
+          description: "All alert identifiers for the subscription"
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/all_alert_response'
+                type: array
+                items:
+                  type: string
+                  format: uuid
+                example:
+                  - "1a79a4d2-de58-4f93-b3f6-39d77a1b1f0b"
+                  - "2b80b5e3-be69-4a04-94a7-4ab98b2d2d1c"
         '400':
           description: "No valid subscription"
         '405':
-          description: "wrong http method"
-        '422':
-          description: "Validation exception"
+          description: "Wrong http method"
 
   /alert/area:
     get:
       summary: Get all alerts for an area
-      description: Retrieve all alerts for a specified area defined by four coordinates.
+      description: Retrieve the identifiers of all alerts intersecting the area defined by four coordinates. The returned
+        identifiers can be used with `/alert/{UUID}` to download the corresponding CAP documents.
       tags:
         - Alerts
       parameters:
@@ -261,23 +257,42 @@ paths:
             format: float
             minimum: -180
             maximum: 180
-          description: "The maximum longitude. Must be larger than `min_lon`."
+          description: "The maximum longitude. Must be larger than `min_lon`. The area cannot cross the antimeridian."
           example: -123.3
       responses:
         '200':
-          description: "All CAP alerts for the area"
+          description: "All alert identifiers for the area"
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/all_alert_response'
+                type: array
+                items:
+                  type: string
+                  format: uuid
+                example:
+                  - "1a79a4d2-de58-4f93-b3f6-39d77a1b1f0b"
         '400':
-          description: "No valid subscription"
+          description: "Invalid bounding box"
         '405':
-          description: "wrong http method"
-        '422':
-          description: "Validation exception"
+          description: "Wrong http method"
 
-  /source/area_status:
+  /alert/map:
+    get:
+      summary: Interactive alert map
+      description: A web page showing the currently active alerts on a map. Intended for manual inspection and debugging.
+      tags:
+        - Alerts
+      responses:
+        '200':
+          description: "HTML page with the alert map"
+          content:
+            text/html:
+              schema:
+                type: string
+        '405':
+          description: "Wrong http method"
+
+  /sources/area_status:
     get:
       summary: Area status check
       description: Check which feeds the server has for a list of country codes.
@@ -286,13 +301,15 @@ paths:
       parameters:
         - in: query
           name: country_codes
-          description:  "A list of country codes in ISO 3166-1 format"
+          description: "A list of country codes in ISO 3166-1 format. Pass one `country_codes` parameter per country code."
           required: true
           schema:
             type: array
             items:
               type: string
-            example: [ "de", "fr" ]
+          example:
+            - de
+            - fr
       responses:
         '200':
           description: "List of all feeds for the country codes"
@@ -303,14 +320,81 @@ paths:
         '400':
           description: "Invalid input"
         '405':
-          description: "wrong http method"
-        '422':
-          description: "Validation exception"
+          description: "Wrong http method"
+
+  /sources/status:
+    get:
+      summary: Source feed status page
+      description: A web page listing all operating alert sources with their current fetch status. Intended for
+        operators to monitor the source feeds.
+      tags:
+        - Alert Sources
+      responses:
+        '200':
+          description: "HTML status page"
+          content:
+            text/html:
+              schema:
+                type: string
+        '405':
+          description: "Wrong http method"
+
+  /sources/json:
+    get:
+      summary: List all sources in Alert-Hub.org format
+      description: All active feeds in the Alert-Hub.org compatible JSON format. Used by Alert-Hub.org to monitor
+        differences in feed usage and coverage between global CAP aggregators.
+      tags:
+        - Alert Sources
+      responses:
+        '200':
+          description: "Alert-Hub.org compatible source list"
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sources:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        source:
+                          $ref: '#/components/schemas/alert_hub_source'
+        '405':
+          description: "Wrong http method"
+
+  /feed/{feed_id}/rss.xml:
+    get:
+      summary: RSS feed with test alerts
+      description: RSS 2.0 feed containing the technical test alerts generated for the given feed. These alerts only
+        exist for testing purposes and are not associated with any official government institution.
+      tags:
+        - Alerts
+      parameters:
+        - in: path
+          name: feed_id
+          required: true
+          schema:
+            type: string
+          description: "The `source_id` of the feed to retrieve"
+      responses:
+        '200':
+          description: "RSS feed with test alerts"
+          content:
+            application/rss+xml:
+              schema:
+                type: string
+        '404':
+          description: "Feed not found"
+        '405':
+          description: "Wrong http method"
 
   /config/server_status:
     get:
       summary: server status
-      description: get information about the operator, urls to privacy police and terms of service, congestion state and supported push services
+      description: get information about the operator, URLs to the privacy policy and terms of service, congestion state
+        and the push services supported by this server instance.
       tags:
         - Config
       responses:
@@ -321,24 +405,82 @@ paths:
               schema:
                 $ref: '#/components/schemas/server_status_response'
         '400':
-          description: "Invalid request"
+          description: "Wrong HTTP method"
+
+  /config/:
+    get:
+      summary: Server information page
+      description: A web page with information about the server instance, e.g. the installed version.
+      tags:
+        - Config
+      responses:
+        '200':
+          description: "HTML page with server information"
+          content:
+            text/html:
+              schema:
+                type: string
+        '400':
+          description: "Wrong HTTP method"
+
+  /admin/:
+    get:
+      summary: Django administration interface
+      description: The Django admin interface for managing the server. Requires authentication (staff login).
+      tags:
+        - Config
+      responses:
+        '200':
+          description: "Django admin login page"
+          content:
+            text/html:
+              schema:
+                type: string
+        '302':
+          description: "Redirect to the admin login page if not authenticated"
+          headers:
+            Location:
+              schema:
+                type: string
+
+  /metrics:
+    get:
+      summary: Prometheus metrics
+      description: Metrics in the Prometheus text exposition format for monitoring the server instance.
+      tags:
+        - Monitoring
+      responses:
+        '200':
+          description: "Prometheus metrics"
+          content:
+            text/plain:
+              schema:
+                type: string
         '405':
-          description: "wrong http method"
+          description: "Wrong http method"
 
 components:
   schemas:
     new_subscription:
+      type: object
       description: New subscription
+      required:
+        - token
+        - push_service
+        - min_lat
+        - max_lat
+        - min_lon
+        - max_lon
       properties:
         token:
           type: string
-          description: "The token for sending push notifications for alerts. Depending on the used service e.g. 
-          The URL of the UnifiedPush server or the token for APN or Firebase"
-          example: ["https://example.de", "bearer<token data in BASE64>"]
+          description: "The token for sending push notifications for alerts. Depending on the used service this is the URL of the UnifiedPush server or the token for APN or Firebase."
+          example: "https://example.de"
         push_service:
           type: string
-          description: "Specifies the wanted push notification service"
-          example: ["UNIFIED_PUSH", "UNIFIED_PUSH_ENCRYPTED", "APN", "FIREBASE"]
+          description: "Specifies the wanted push notification service. Must be supported by the server instance, see `/config/server_status`."
+          enum: [ "UNIFIED_PUSH", "UNIFIED_PUSH_ENCRYPTED", "APN", "FIREBASE" ]
+          example: "UNIFIED_PUSH"
         min_lat:
           type: number
           format: float
@@ -365,29 +507,65 @@ components:
           format: float
           minimum: -180
           maximum: 180
-          description: "The maximum longitude. Must be larger than `min_lon`, ie. the subscribed area cannot cross the antimeridian."
+          description: "The maximum longitude. Must be larger than `min_lon`, i.e. the subscribed area cannot cross the antimeridian."
           example: -123.3
         p256dh_key:
           type: string
-          description: EDCH user agent public key according to RFC 8291, in Base64 URL encoding. (Only for UNIFIED_PUSH_ENCRYPTED).
+          description: "User agent ECDH public key according to RFC 8291, in Base64 URL encoding. Required for `UNIFIED_PUSH_ENCRYPTED`."
         auth_key:
           type: string
-          description: 16 byte authentication secret according to RFC 8291, in Base64 URL encoding. (Only for UNIFIED_PUSH_ENCRYPTED).
+          description: "16 byte authentication secret according to RFC 8291, in Base64 URL encoding. Required for `UNIFIED_PUSH_ENCRYPTED`."
         vapid_public_key:
           type: string
-          description: VAPID public key used by the client, in Base64 URL encoding. (Only for UNIFIED_PUSH_ENCRYPTED).
+          description: "VAPID public key used by the client, in Base64 URL encoding. Only for `UNIFIED_PUSH_ENCRYPTED`. Defaults to the current server key if not given."
 
+    update_subscription:
+      type: object
+      description: Updated subscription data. All fields are optional; the fields required depend on the push service
+        of the subscription.
+      properties:
+        token:
+          type: string
+          description: "The new token for sending push notifications for alerts."
+        p256dh_key:
+          type: string
+          description: "User agent ECDH public key according to RFC 8291, in Base64 URL encoding. Required for `UNIFIED_PUSH_ENCRYPTED` updates."
+        auth_key:
+          type: string
+          description: "16 byte authentication secret according to RFC 8291, in Base64 URL encoding. Required for `UNIFIED_PUSH_ENCRYPTED` updates."
+        vapid_public_key:
+          type: string
+          description: "VAPID public key used by the client, in Base64 URL encoding. Only for `UNIFIED_PUSH_ENCRYPTED`. Must match the current server key."
+
+    subscription_response:
+      type: object
+      description: Response of a successful subscription
+      properties:
+        token:
+          type: string
+          example: "successfully subscribed"
+        subscription_id:
+          type: string
+          format: uuid
+          description: "The ID of the subscription to allow the client to unsubscribe. This ID should be stored by the client."
+          example: "exampleSubscriptionID"
+        confirmation_id:
+          type: string
+          format: uuid
+          description: "A unique identifier also present in the push notification sent as a response of this request."
 
     alert_request:
       description: "Request a specific alert by ID"
       properties:
         alert_id:
           type: string
+          format: uuid
           description: "The UUID of the alert"
           example: "ExampleAlertUUID"
 
     alert_response:
       type: object
+      description: "A Common Alerting Protocol (CAP) 1.2 alert message"
       properties:
         identifier:
           type: string
@@ -469,9 +647,9 @@ components:
                   type: string
                   example: "45,-179.99 45,179.99 89.99,179.99 89.99,-179.99 45,-179.99"
 
-
     area_status_response:
       type: object
+      description: "List of alert sources for the requested country codes"
       properties:
         results:
           type: array
@@ -492,43 +670,74 @@ components:
                 example: "de"
               register_url:
                 type: string
+                nullable: true
                 example: "https://alertingauthority.wmo.int/authorities.php?recId=53"
               latest_published_alert_datetime:
                 type: string
+                format: date-time
+                nullable: true
                 example: "2024-12-10T05:00:44Z"
 
-    all_alert_response:
-      description: "All alerts for the given subscription"
-      type: array
-      items:
-        $ref: '#/components/schemas/alert_response'
+    alert_hub_source:
+      type: object
+      description: "A single alert source in the Alert-Hub.org format"
+      properties:
+        sourceId:
+          type: string
+          example: "de-biwapp"
+        byLanguage:
+          type: array
+          items:
+            type: object
+            properties:
+              code:
+                type: string
+              name:
+                type: string
+              logo:
+                type: string
+        guid:
+          type: string
+        registerUrl:
+          type: string
+        sourceIsOfficial:
+          type: boolean
+        capAlertFeed:
+          type: string
+        capAlertFeedStatus:
+          type: string
+        authorityCountry:
+          type: string
+        authorityAbbrev:
+          type: string
 
     server_status_response:
-      description: "information about the sever settings"
+      type: object
+      description: "information about the server settings"
       properties:
         server_version:
           type: string
-          description: "The installed server version and build revision"
+          description: "The installed server version. In production this is the version number followed by the build revision in parentheses, in debug mode followed by `(DEBUG)`."
           example: "1.0.0 (abcde)"
         server_operator:
           type: string
-          description: "Information about how operates the server"
+          description: "Information about who operates the server"
           example: "Example Operator"
         privacy_notice:
           type: string
-          description: "URL to the privacy police"
+          description: "URL to the privacy policy"
           example: "https://example.com/privacy"
         terms_of_service:
           type: string
-          description: "url to the terms of service"
-          example:  "https://example.com/tos"
+          description: "URL to the terms of service"
+          example: "https://example.com/tos"
         congestion_state:
-          type: number
-          format: int
+          type: integer
           description: "overload indicator for the server 1: everything fine - 10: no more subscriptions possible"
           example: 1
         supported_push_services:
           type: object
+          description: "The push notification services supported by this server instance."
           additionalProperties:
             type: boolean
           properties:
@@ -541,7 +750,7 @@ components:
             FIREBASE:
               type: boolean
           example:
-              UNIFIED_PUSH: true
-              UNIFIED_PUSH_ENCRYPTED: false
-              APN: false
-              FIREBASE: false
+            UNIFIED_PUSH: true
+            UNIFIED_PUSH_ENCRYPTED: false
+            APN: false
+            FIREBASE: false
