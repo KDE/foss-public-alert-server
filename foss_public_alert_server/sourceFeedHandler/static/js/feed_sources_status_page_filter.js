@@ -16,6 +16,7 @@
       buttonId: "filterFetchStatusButtonId",
     },
   };
+  const SEARCH_STORAGE_KEY = "sourceStatusSearch";
 
   const table = document.getElementById("source_feed_status_table");
   if (!table || !table.tBodies.length) {
@@ -25,8 +26,10 @@
   const rows = Array.from(table.tBodies[0].rows);
   const emptyState = document.getElementById("filter-empty-state");
   const visibleCount = document.getElementById("visible-source-count");
+  const searchInput = document.getElementById("source-search");
   const state = { missingGeo: false, fetchStatus: false };
   const buttons = {};
+  let searchTerms = [];
 
   Object.entries(FILTERS).forEach(([key, config]) => {
     buttons[key] = document.getElementById(config.buttonId);
@@ -50,9 +53,42 @@
     });
   }
 
+  function getStoredSearch() {
+    try {
+      return window.sessionStorage.getItem(SEARCH_STORAGE_KEY) || "";
+    } catch (error) {
+      return "";
+    }
+  }
+
+  function storeSearch(value) {
+    try {
+      window.sessionStorage.setItem(SEARCH_STORAGE_KEY, value);
+    } catch (error) {
+      // Storage can be unavailable in private or restricted browsing modes.
+    }
+  }
+
+  function updateSearchQuery(value) {
+    searchTerms = value
+      .trim()
+      .toLowerCase()
+      .split(/\s+/)
+      .filter(Boolean);
+  }
+
   function isFailure(row, field) {
     const cell = row.querySelector(`td[data-field="${field}"]`);
     return Boolean(cell && cell.classList.contains("status-failure"));
+  }
+
+  function matchesSearch(row) {
+    if (searchTerms.length === 0) {
+      return true;
+    }
+
+    const searchableText = (row.dataset.search || "").toLowerCase();
+    return searchTerms.every((term) => searchableText.includes(term));
   }
 
   function applyFilters() {
@@ -60,7 +96,10 @@
     let visibleRows = 0;
 
     rows.forEach((row) => {
-      const visible = activeFilters.every((key) => isFailure(row, FILTERS[key].field));
+      const matchesFilter = activeFilters.every((key) =>
+        isFailure(row, FILTERS[key].field),
+      );
+      const visible = matchesFilter && matchesSearch(row);
       row.hidden = !visible;
       if (visible) {
         visibleRows += 1;
@@ -82,7 +121,8 @@
     }
 
     if (emptyState) {
-      emptyState.hidden = activeFilters.length === 0 || visibleRows > 0;
+      const hasCriteria = activeFilters.length > 0 || searchTerms.length > 0;
+      emptyState.hidden = !hasCriteria || visibleRows > 0;
     }
   }
 
@@ -112,6 +152,17 @@
   // Only one filter can be active at a time.
   if (state.missingGeo && state.fetchStatus) {
     state.fetchStatus = false;
+  }
+
+  if (searchInput) {
+    // Keep the search across the automatic page refreshes.
+    searchInput.value = getStoredSearch();
+    updateSearchQuery(searchInput.value);
+    searchInput.addEventListener("input", () => {
+      updateSearchQuery(searchInput.value);
+      storeSearch(searchInput.value);
+      applyFilters();
+    });
   }
 
   applyFilters();

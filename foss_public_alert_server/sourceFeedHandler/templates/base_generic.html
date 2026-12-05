@@ -4,9 +4,9 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>{% block title %}Source status – FOSS Public Alert Server{% endblock %}</title>
+    <title>{% block title %}FOSS Public Alert Server{% endblock %}</title>
     <link rel="stylesheet" href="{% static 'css/feed_sources_status_page.css' %}" />
-    <meta http-equiv="refresh" content="30" />
+    {% block extra_head %}{% endblock %}
   </head>
   <body>
     <a class="skip-link" href="#main-content">Skip to content</a>
@@ -14,16 +14,18 @@
     <header class="site-header">
       <div class="wrap header-inner">
         <div class="brand">
-          <span class="brand-mark" aria-hidden="true">FPAS</span>
+          <img
+            class="brand-logo"
+            src="{% static 'img/logo.png' %}"
+            alt=""
+            width="44"
+            height="44"
+          />
           <span class="brand-text">
             <span class="brand-name">FOSS Public Alert Server</span>
-            <span class="brand-subtitle">CAP source status</span>
+            <span class="brand-subtitle">{% block brand_subtitle %}CAP source status{% endblock %}</span>
           </span>
         </div>
-        <p class="refresh-note">
-          <span class="refresh-dot" aria-hidden="true"></span>
-          Auto-refreshes every 30&nbsp;seconds
-        </p>
       </div>
     </header>
 

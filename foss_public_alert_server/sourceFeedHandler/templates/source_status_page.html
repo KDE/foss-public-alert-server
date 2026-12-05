@@ -1,6 +1,12 @@
 {% extends "base_generic.html" %}
 {% load static %}
 
+{% block title %}Source status – FOSS Public Alert Server{% endblock %}
+
+{% block extra_head %}
+  <meta http-equiv="refresh" content="30" />
+{% endblock %}
+
 {% block content %}
   <section class="page-intro">
     <h1>Source status</h1>
@@ -9,6 +15,10 @@
       If you are missing a CAP feed and would like to add it, please contact us or open a merge
       request in
       <a href="https://invent.kde.org/webapps/foss-public-alert-server/-/blob/master/foss_public_alert_server/sourceFeedHandler/custom_feeds.json">this file</a>.
+    </p>
+    <p class="auto-refresh-note">
+      <span class="refresh-dot" aria-hidden="true"></span>
+      This page refreshes automatically every 30&nbsp;seconds.
     </p>
   </section>
 
@@ -76,23 +86,43 @@
           of {{ list_of_sources|length }}
         </p>
       </div>
-      <div class="filter-group" role="group" aria-label="Filter providers">
-        <button
-          type="button"
-          id="filterMissingGeoButtonId"
-          class="filter-button"
-          aria-pressed="false"
-        >
-          Missing geo info
-        </button>
-        <button
-          type="button"
-          id="filterFetchStatusButtonId"
-          class="filter-button"
-          aria-pressed="false"
-        >
-          Fetch failures
-        </button>
+      <div class="toolbar-controls">
+        <div class="search-field" role="search">
+          <label class="visually-hidden" for="source-search">
+            Search by source ID, name, or country code
+          </label>
+          <svg class="search-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false">
+            <circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="1.8"></circle>
+            <path d="M12.5 12.5 17 17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></path>
+          </svg>
+          <input
+            type="search"
+            id="source-search"
+            class="search-input"
+            placeholder="Search ID, name, or country code"
+            autocomplete="off"
+            spellcheck="false"
+            aria-controls="source_feed_status_table"
+          />
+        </div>
+        <div class="filter-group" role="group" aria-label="Filter providers">
+          <button
+            type="button"
+            id="filterMissingGeoButtonId"
+            class="filter-button"
+            aria-pressed="false"
+          >
+            Missing geo info
+          </button>
+          <button
+            type="button"
+            id="filterFetchStatusButtonId"
+            class="filter-button"
+            aria-pressed="false"
+          >
+            Fetch failures
+          </button>
+        </div>
       </div>
     </div>
 
@@ -119,7 +149,7 @@
           </thead>
           <tbody>
             {% for source in list_of_sources %}
-              <tr>
+              <tr data-search="{{ source.source_id|lower }} {{ source.name|lower }} {{ source.authorityCountry|lower }}">
                 <td data-label="Source ID"><code>{{ source.source_id }}</code></td>
                 <td data-label="Name">{{ source.name }}</td>
                 <td data-label="Country">
@@ -202,7 +232,7 @@
           </tbody>
         </table>
       </div>
-      <p id="filter-empty-state" class="empty-state" hidden>No providers match this filter.</p>
+      <p id="filter-empty-state" class="empty-state" hidden>No providers match your search or filter.</p>
     {% else %}
       <p class="empty-state">No sources available.</p>
     {% endif %}

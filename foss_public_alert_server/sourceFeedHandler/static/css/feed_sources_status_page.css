@@ -159,18 +159,11 @@ a:hover {
   gap: 0.85rem;
 }
 
-.brand-mark {
-  display: inline-grid;
-  place-items: center;
-  width: 2.7rem;
-  height: 2.7rem;
+.brand-logo {
+  display: block;
+  width: 2.75rem;
+  height: 2.75rem;
   flex: 0 0 auto;
-  border: 1px solid rgb(255 255 255 / 28%);
-  border-radius: 10px;
-  background: rgb(255 255 255 / 7%);
-  font-size: 0.72rem;
-  font-weight: 800;
-  letter-spacing: 0.08em;
 }
 
 .brand-text {
@@ -188,15 +181,6 @@ a:hover {
 .brand-subtitle {
   color: var(--header-muted);
   font-size: 0.8rem;
-}
-
-.refresh-note {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-  margin: 0;
-  color: var(--header-muted);
-  font-size: 0.82rem;
 }
 
 .refresh-dot {
@@ -230,6 +214,15 @@ main {
   margin: 0;
   color: var(--text-muted);
   font-size: 1.02rem;
+}
+
+.auto-refresh-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.85rem 0 0;
+  color: var(--text-muted);
+  font-size: 0.84rem;
 }
 
 /* Summary cards */
@@ -351,6 +344,59 @@ main {
   margin: 0.15rem 0 0;
   color: var(--text-muted);
   font-size: 0.82rem;
+}
+
+.toolbar-controls {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.65rem;
+}
+
+.search-field {
+  position: relative;
+  flex: 1 1 250px;
+  max-width: 320px;
+}
+
+.search-input {
+  width: 100%;
+  padding: 0.48rem 0.8rem 0.48rem 2.15rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.84rem;
+  line-height: 1.2;
+}
+
+.search-input::placeholder {
+  color: var(--text-muted);
+  opacity: 1;
+}
+
+.search-input:hover {
+  border-color: var(--accent);
+}
+
+.search-input:focus {
+  border-color: var(--accent);
+  outline: 3px solid color-mix(in srgb, var(--accent) 20%, transparent);
+  outline-offset: 1px;
+}
+
+.search-icon {
+  position: absolute;
+  top: 50%;
+  left: 0.78rem;
+  width: 0.95rem;
+  height: 0.95rem;
+  color: var(--text-muted);
+  pointer-events: none;
+  transform: translateY(-50%);
 }
 
 .filter-group {
@@ -632,6 +678,10 @@ tbody td:nth-child(2) {
     border-bottom: 1px solid var(--border);
   }
 
+  tbody td > * {
+    justify-self: start;
+  }
+
   tbody td::before {
     content: attr(data-label);
     align-self: start;
@@ -701,6 +751,15 @@ tbody td:nth-child(2) {
   .toolbar {
     align-items: flex-start;
     flex-direction: column;
+  }
+
+  .toolbar-controls {
+    width: 100%;
+  }
+
+  .search-field {
+    flex-basis: 100%;
+    max-width: none;
   }
 
   .filter-group {
