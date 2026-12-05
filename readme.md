@@ -128,14 +128,26 @@ git clone https://invent.kde.org/webapps/foss-public-alert-server.git
 cd foss-public-alert-server/compose 
 # make sure the Docker daemon
 
+# configure the required values (POSTGRES_PASSWORD; see .env.example)
+cp .env.example .env
+
 # start the Docker container in the background
-docker compose up -d # add --build to rebuild the container if needed
+# (pulls the published image by default; see below to build from source)
+docker compose up -d
 
 # wait until the container is up, then create a Django admin account
-docker exec -it foss-public-alert-server-aggregator-1 uv run manage.py createsuperuser
+docker exec -it foss-public-alert-server-aggregator-1 uv run --no-sync --no-cache manage.py createsuperuser
 
 # after that, you should be able to visit the admin page
 # via http://localhost:8000/admin
+```
+
+To build the image from the local source tree instead of pulling the published
+image, build it first and point `FPAS_IMAGE` at it:
+
+```bash
+docker build -t foss-public-alert-server:local ../foss_public_alert_server
+FPAS_IMAGE=foss-public-alert-server:local docker compose up -d
 ```
 
 #### Manual setup
@@ -155,7 +167,79 @@ The aggregator service is started as follows for local development:
 
 
 #### Production deployment
-The default config is for _development only_, and not safely configured for deployments! We will provide a production 
-ready version in the future.
+The `compose/` directory contains a production-ready Docker Compose setup.
+Required secrets (Django `SECRET_KEY` and the WebPush VAPID key pair) are
+generated automatically on first start and persisted in the `app-secrets`
+volume, so a fresh deployment needs no manual key handling.
 
-For a production deployment, you'll likely want to put this application behind an HTTP server. More information can be found in the [Django deployment documentation](https://docs.djangoproject.com/en/5.0/howto/deployment/).
+**Quick start (Docker):**
+```bash
+# clone or download the repository
+git clone https://invent.kde.org/webapps/foss-public-alert-server.git
+cd foss-public-alert-server/compose
+
+# configure the required values (see below)
+cp .env.example .env
+$EDITOR .env
+
+# start the whole stack in the background
+docker compose up -d
+```
+
+**Quick start (Podman):**
+```bash
+git clone https://invent.kde.org/webapps/foss-public-alert-server.git
+cd foss-public-alert-server/compose
+cp .env.example .env
+$EDITOR .env
+podman compose up -d   # requires podman-compose
+```
+
+The only required value is `POSTGRES_PASSWORD`, generate a strong one with
+`openssl rand -base64 24`. Everything else has sane defaults. The Django admin
+interface is then available on `http://localhost:8000/admin`. Create an admin
+account on first start with:
+
+```bash
+docker exec -it foss-public-alert-server-aggregator-1 uv run --no-sync --no-cache manage.py createsuperuser
+```
+
+For a public deployment, point your firewall/reverse proxy at port 8000 and
+set `ALLOWED_HOSTS` in `.env` to your host name. The Prometheus metrics,
+Grafana dashboard and the map tile services run alongside the application but
+are only exposed on `127.0.0.1`.
+
+**Secrets / keys:**
+- Django `SECRET_KEY`: generated on first start and stored in the
+  `app-secrets` volume. To rotate, set `DJANGO_SECRET_KEY` in `.env` (or
+  delete the `app-secrets` volume – note that this also regenerates the VAPID
+  keys, so existing WebPush subscriptions would have to register again).
+- WebPush VAPID key pair (`WEB_PUSH_CONFIG_PRIVATE_KEY`/`_PUBLIC_KEY`):
+  generated on first start as well. To use your own pair, set both variables
+  in `.env` (they belong together!). If you rotate the keys later, keep the
+  old pair as `WEB_PUSH_CONFIG_LEGACY_*_KEYS` in `settings.py` until all
+  clients have updated.
+- `POSTGRES_PASSWORD`: set in `.env`; used by both the database and the
+  applications.
+
+Generate a VAPID key pair manually with
+`cd foss_public_alert_server && uv run python tools/generate_vapid_keys.py`.
+
+On first start, the generated secrets are announced in the container log with
+their location, a short SHA-256 fingerprint and the (non-secret) VAPID public
+key. To also print the full secret values **once** at creation (so you can back
+them up), set `FPAS_SHOW_SECRETS_ON_CREATE=True` in `.env` – only do this while
+watching the first start, since logs may be retained. You can always retrieve
+the keys later with `docker exec <container> cat /app/secrets/<file>`.
+
+**Podman notes:**
+- `podman compose up -d` works with the same file (requires `podman-compose`).
+- `restart: always` under rootless Podman needs an active `systemd` user
+  session (`loginctl enable-linger`) or the `podman` systemd unit, otherwise
+  containers won't restart after a reboot.
+- On SELinux systems (e.g. Fedora) host file mounts like `./httpd.conf` and
+  `./prometheus.yml` may need a `:z`/`:Z` suffix.
+
+For building and publishing the container image, see the `container` and
+`docker-hub` jobs in `.gitlab-ci.yml`. Image builds use [Podman](https://podman.io/),
+which is a drop-in replacement for `docker` in all commands above.

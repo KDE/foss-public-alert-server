@@ -1,7 +1,18 @@
 # SPDX-FileCopyrightText: 2022 Volker Krause <vkrause@kde.org>
+# SPDX-FileCopyrightText: Nucleus <nucleus-ffm@posteo.de>
 # SPDX-License-Identifier: CC0-1.0
 
-# WARNING: For development only, not safely configured for deployments!!
+# Production-ready deployment of FOSS Public Alert Server.
+#
+# Copy `.env.example` to `.env` and adjust the values, then run:
+#   docker compose up -d
+# or with Podman:
+#   podman compose up -d
+#
+# Secrets (Django SECRET_KEY and the VAPID WebPush key pair) are generated
+# automatically on first start and persisted in the `app-secrets` volume, no
+# manual key handling required. To use your own keys instead, set them in
+# `.env` (see .env.example).
 
 name: "foss-public-alert-server"
 
@@ -10,6 +21,7 @@ volumes:
   feeder-cache:
   app-static:
   app-cap:
+  app-secrets:
   prometheus-data:
   grafana-data:
 
@@ -18,45 +30,79 @@ services:
     image: postgis/postgis:14-3.2
     restart: always
     environment:
-      - POSTGRES_PASSWORD=password
-      - POSTGRES_DB=foss-public-alert-server
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (see .env.example)}
+      - POSTGRES_DB=${POSTGRES_DB:-foss-public-alert-server}
+      - POSTGRES_USER=${POSTGRES_USER:-postgres}
     volumes:
       - db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-foss-public-alert-server}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
   amqp:
     image: rabbitmq:4.2 # FIXME version pin until celery / kombu fixes support for >= 4.3
     restart: always
 
   aggregator:
-    image: invent-registry.kde.org/webapps/foss-public-alert-server/foss-public-alert-server
-    build:
-      context: ../foss_public_alert_server
-      dockerfile: ../foss_public_alert_server/Containerfile
+    # Uses the image published on the KDE registry by default. Override with
+    # FPAS_IMAGE (e.g. to use a locally built image or a Docker Hub mirror).
+    # There is deliberately no `build:` section here, so that this file can be
+    # copied and started on its own without a source checkout.
+    image: ${FPAS_IMAGE:-invent-registry.kde.org/webapps/foss-public-alert-server/foss-public-alert-server:latest}
     depends_on:
-      - db
+      db:
+        condition: service_healthy
     restart: always
     environment:
       - AMQP_URL=amqp://amqp
       - DJANGO_STATIC_ROOT=/app/static
       - DJANGO_MEDIA_ROOT=/app/cap
-      - DJANGO_DEBUG=True
+      - DJANGO_DEBUG=${DJANGO_DEBUG:-False}
+      # The DJANGO_* settings are read as DJANOG_* on the current branch (an
+      # old typo, fixed on the bugfixes branch). Set both spellings so the
+      # image works before and after that merge.
+      - DJANGO_ALLOWED_HOSTS=${ALLOWED_HOSTS:-localhost;127.0.0.1}
+      - DJANOG_ALLOWED_HOSTS=${ALLOWED_HOSTS:-localhost;127.0.0.1}
+      - DJANGO_CSRF_TRUSTED_ORIGINS=${CSRF_TRUSTED_ORIGINS:-}
+      - DJANOG_CSRF_TRUSTED_ORIGINS=${CSRF_TRUSTED_ORIGINS:-}
+      # Set to a truthy value when running behind a reverse proxy that sets
+      # X-Forwarded-* headers (the bundled httpd does not need this). Keep the
+      # default empty so settings.py does not treat a "False" string as truthy.
+      - DJANGO_USE_X_FORWARDED=${USE_X_FORWARDED:-}
       - POSTGRES_HOST=db
-      - POSTGRES_DATABASE=foss-public-alert-server
-      - POSTGRES_USER=postgres
-      - POSTGRES_PASSWORD=password
+      - POSTGRES_DATABASE=${POSTGRES_DB:-foss-public-alert-server}
+      - POSTGRES_USER=${POSTGRES_USER:-postgres}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (see .env.example)}
+      - WEB_PUSH_CONTACT=${WEB_PUSH_CONTACT:-mailto:todo@example.com}
+      # Optional operator-provided secrets. Leave empty to let the entrypoint
+      # generate and persist them in the app-secrets volume.
+      - DJANGO_SECRET_KEY=${DJANGO_SECRET_KEY:-}
+      - DJANOG_SECRET_KEY=${DJANOG_SECRET_KEY:-}
+      - WEB_PUSH_CONFIG_PRIVATE_KEY=${WEB_PUSH_CONFIG_PRIVATE_KEY:-}
+      - WEB_PUSH_CONFIG_PUBLIC_KEY=${WEB_PUSH_CONFIG_PUBLIC_KEY:-}
+      - FPAS_SHOW_SECRETS_ON_CREATE=${FPAS_SHOW_SECRETS_ON_CREATE:-}
     ports:
       - "127.0.0.1:3032:3032"
     volumes:
       - app-cap:/app/cap
       - app-static:/app/static
       - feeder-cache:/app/cache
+      - app-secrets:/app/secrets
     read_only: true
     tmpfs: [ /tmp ]
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/config/server_status', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
 
   pgtileserv:
     image: docker.io/pramsey/pg_tileserv:latest
     environment:
-      - DATABASE_URL=postgres://postgres:password@db/foss-public-alert-server
+      - DATABASE_URL=postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (see .env.example)}@db/${POSTGRES_DB:-foss-public-alert-server}
       - TS_BASEPATH=/tileserv/
     depends_on:
       - db
@@ -64,7 +110,7 @@ services:
   pgfeatureserv:
     image: docker.io/pramsey/pg_featureserv:latest
     environment:
-      - DATABASE_URL=postgres://postgres:password@db/foss-public-alert-server
+      - DATABASE_URL=postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (see .env.example)}@db/${POSTGRES_DB:-foss-public-alert-server}
       - PGFS_SERVER_BASEPATH=/featureserv/
       - PGFS_DATABASE_TABLEINCLUDES=public.alertHandler_alert
     depends_on:

@@ -49,3 +49,29 @@ container:
     - podman login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
     - podman build --pull --build-arg REVISION="$CI_COMMIT_SHORT_SHA" --no-cache --tag ${CI_REGISTRY}/${CI_PROJECT_PATH}/${IMAGE_NAME}:${IMAGE_TAG} foss_public_alert_server/
     - podman push ${CI_REGISTRY}/${CI_PROJECT_PATH}/${IMAGE_NAME}:${IMAGE_TAG}
+
+# Publish the container image to Docker Hub.
+#
+# The target namespace/org on Docker Hub still has to be confirmed with the
+# Docker Hub team (preferred: `nucleus-ffm`). Set the CI/CD variables
+# `DOCKER_HUB_USER`, `DOCKER_HUB_TOKEN` (masked + protected) and optionally
+# `DOCKER_HUB_IMAGE` to publish.
+docker-hub:
+  stage: "publish"
+  rules:
+    - if: $CI_COMMIT_TAG
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      when: manual
+  image: s3.kde.org/ci-vm-images/image-builder
+  tags:
+    - VM
+    - amd64
+  script:
+    # Set DOCKER_HUB_IMAGE as a CI/CD variable to override the namespace/tag
+    # without editing this file.
+    - DOCKER_HUB_IMAGE="${DOCKER_HUB_IMAGE:-nucleus/foss-public-alert-server}"
+    - podman login -u "$DOCKER_HUB_USER" -p "$DOCKER_HUB_TOKEN" docker.io
+    - podman build --pull --build-arg REVISION="$CI_COMMIT_SHORT_SHA" --no-cache --tag "docker.io/${DOCKER_HUB_IMAGE}:latest" foss_public_alert_server/
+    - if [ -n "$CI_COMMIT_TAG" ]; then podman tag "docker.io/${DOCKER_HUB_IMAGE}:latest" "docker.io/${DOCKER_HUB_IMAGE}:${CI_COMMIT_TAG}"; fi
+    - podman push "docker.io/${DOCKER_HUB_IMAGE}:latest"
+    - if [ -n "$CI_COMMIT_TAG" ]; then podman push "docker.io/${DOCKER_HUB_IMAGE}:${CI_COMMIT_TAG}"; fi
