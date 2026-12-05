@@ -48,5 +48,5 @@ def add_default_settings():
                 continue
         # store settings, if there is no database entry yet
         if app_setting is not None:
-            if not AppSetting.objects.filter(setting_name=raw_setting.setting_name).exists():
+            if not AppSetting.objects.filter(setting_name=app_setting.setting_name).exists():
                 app_setting.save()
