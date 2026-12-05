@@ -1,93 +1,212 @@
- {% extends "base_generic.html" %}
+{% extends "base_generic.html" %}
+{% load static %}
 
 {% block content %}
-<div class="infoTextBlock">
-  <h1>Source Status</h1>
-  <p>
-    This page overviews all cap source providers included in the FOSS Public Alert Server.
-    If you are missing a cap feed and would like to add the feed, please contact us or open a merge request in
-    <a href="https://invent.kde.org/webapps/foss-public-alert-server/-/blob/master/foss_public_alert_server/sourceFeedHandler/custom_feeds.json">this</a> file.
-  </p>
+  <section class="page-intro">
+    <h1>Source status</h1>
+    <p class="lede">
+      An overview of all CAP source providers included in the FOSS Public Alert Server.
+      If you are missing a CAP feed and would like to add it, please contact us or open a merge
+      request in
+      <a href="https://invent.kde.org/webapps/foss-public-alert-server/-/blob/master/foss_public_alert_server/sourceFeedHandler/custom_feeds.json">this file</a>.
+    </p>
+  </section>
 
-  <h3>How to read this table</h3>
-     <ul>
-       <li>
-         <strong>last fetch duration</strong><br/>
-         The time it took to check whether a feed has updates and retrieve all (new) alerts.<br/>
-         <strong>warnings</strong> <br>
-         Shows warnings for this feed. <br>
-         If the parser faced any issues while parsing the feed, here is a short version of the warnings. Warnings for a feed
-do not consequently mean that we were unable to parse that feed.
-       </li>
+  <section class="summary-grid" aria-label="Status summary">
+    <div class="summary-card">
+      <p class="summary-label">CAP providers</p>
+      <p class="summary-value">{{ list_of_sources|length }}</p>
+      <p class="summary-detail">of {{ number_of_sources }} known sources</p>
+    </div>
+    <div class="summary-card">
+      <p class="summary-label">Last refresh</p>
+      <p class="summary-value">{{ datetime|date:"H:i:s" }}</p>
+      <p class="summary-detail">{{ datetime|date:"Y-m-d" }}</p>
+    </div>
+    <div class="summary-card">
+      <p class="summary-label">Total fetch time</p>
+      <p class="summary-value">{{ total_fetch_duration|floatformat:1 }}&nbsp;s</p>
+      <p class="summary-detail">across all workers</p>
+    </div>
+  </section>
 
-       <li>
-         <strong>Missing Geo info</strong> <br>
-         This indicates if we are missing geo information like polygons for alerts for this feed. This can be due to
-         geocodes that we could not transform into polygons or other invalid geo information. This may affect all alerts
-         in this feed or just a subset of the alerts.
-          For translating the unknown geocode we are thankful for any support here. If you want to help us with it,
-         please contact us.
-       </li>
-       <li>
-         <strong>Last fetch status</strong> <br>
-         This indicates if the feed, in general, could be parsed by us. <br>
-         If this is red, the feed is not operational for us. This may be due to an invalid server config,
-         invalid feed URL, or invalid XML. We were not able to parse this feed and, therefore, do not have
-         any alerts for this feed in our database.
-         You will not receive any push notifications for this feed.
-       </li>
-   </ul>
- </div>
+  <details class="help-panel">
+    <summary>How to read this table</summary>
+    <dl class="help-list">
+      <div>
+        <dt>Fetch time</dt>
+        <dd>
+          The time it took to check whether a feed has updates and retrieve all new alerts.
+          Green is fast, amber is slower, and red is slow.
+        </dd>
+      </div>
+      <div>
+        <dt>Warnings</dt>
+        <dd>
+          A short version of any issues encountered while parsing the feed. Warnings do not
+          necessarily mean that the feed could not be parsed.
+        </dd>
+      </div>
+      <div>
+        <dt>Missing geo info</dt>
+        <dd>
+          Indicates whether geo information such as polygons is missing for alerts in this feed.
+          This can be caused by geocodes that could not be translated into polygons or by other
+          invalid geo information. It may affect all alerts in the feed or only a subset of them.
+          We are grateful for any help translating unknown geocodes.
+        </dd>
+      </div>
+      <div>
+        <dt>Last fetch status</dt>
+        <dd>
+          Indicates whether the feed could be parsed at all. A failing feed is not operational:
+          this may be due to an invalid server configuration, an invalid feed URL, or invalid XML.
+          No alerts from a failing feed are stored, and no push notifications are sent for it.
+        </dd>
+      </div>
+    </dl>
+  </details>
 
+  <section class="table-section" aria-labelledby="sources-heading">
+    <div class="toolbar">
+      <div class="toolbar-heading">
+        <h2 id="sources-heading">Providers</h2>
+        <p class="toolbar-meta">
+          Showing <span id="visible-source-count">{{ list_of_sources|length }}</span>
+          of {{ list_of_sources|length }}
+        </p>
+      </div>
+      <div class="filter-group" role="group" aria-label="Filter providers">
+        <button
+          type="button"
+          id="filterMissingGeoButtonId"
+          class="filter-button"
+          aria-pressed="false"
+        >
+          Missing geo info
+        </button>
+        <button
+          type="button"
+          id="filterFetchStatusButtonId"
+          class="filter-button"
+          aria-pressed="false"
+        >
+          Fetch failures
+        </button>
+      </div>
+    </div>
 
-  <p> This list contains {{ number_of_sources }} CAP providers</p>
- <p> last refresh on {{ datetime }} took {{ total_fetch_duration|floatformat:1 }}s over all workers.</p>
+    {% if list_of_sources %}
+      <div class="table-scroll">
+        <table id="source_feed_status_table">
+          <caption class="visually-hidden">
+            CAP source providers and their fetch status
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col">Source ID</th>
+              <th scope="col">Name</th>
+              <th scope="col">Country</th>
+              <th scope="col">Official</th>
+              <th scope="col">Feed</th>
+              <th scope="col">Status</th>
+              <th scope="col">Last alert</th>
+              <th scope="col">Fetch time</th>
+              <th scope="col">Warnings</th>
+              <th scope="col">Missing geo info</th>
+              <th scope="col">Last fetch status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for source in list_of_sources %}
+              <tr>
+                <td data-label="Source ID"><code>{{ source.source_id }}</code></td>
+                <td data-label="Name">{{ source.name }}</td>
+                <td data-label="Country">
+                  <span class="country-code">{{ source.authorityCountry|upper }}</span>
+                </td>
+                <td data-label="Official">
+                  {% if source.source_is_official %}
+                    <span class="badge badge-good">Yes</span>
+                  {% elif source.source_is_official == False %}
+                    <span class="badge badge-muted">No</span>
+                  {% else %}
+                    <span class="badge badge-unknown">Unknown</span>
+                  {% endif %}
+                </td>
+                <td data-label="Feed">
+                  <a class="feed-link" href="{{ source.cap_alert_feed }}" target="_blank" rel="noopener noreferrer">
+                    Open feed<span aria-hidden="true"> ↗</span>
+                  </a>
+                </td>
+                <td data-label="Status">
+                  <span class="badge badge-neutral">{{ source.cap_alert_feed_status }}</span>
+                </td>
+                <td data-label="Last alert">
+                  {% if source.latest_published_alert_datetime %}
+                    <time datetime="{{ source.latest_published_alert_datetime|date:'c' }}">
+                      {{ source.latest_published_alert_datetime|date:"Y-m-d H:i" }}
+                    </time>
+                  {% else %}
+                    <span class="muted">—</span>
+                  {% endif %}
+                </td>
+                <td data-label="Fetch time" class="numeric">
+                  {% if source.last_fetch_duration %}
+                    {% if source.last_fetch_duration.total_seconds < 5 %}
+                      <span class="badge badge-good">{{ source.last_fetch_duration.total_seconds|floatformat:3 }}&nbsp;s</span>
+                    {% elif source.last_fetch_duration.total_seconds < 30 %}
+                      <span class="badge badge-warn">{{ source.last_fetch_duration.total_seconds|floatformat:3 }}&nbsp;s</span>
+                    {% else %}
+                      <span class="badge badge-danger">{{ source.last_fetch_duration.total_seconds|floatformat:3 }}&nbsp;s</span>
+                    {% endif %}
+                  {% else %}
+                    <span class="muted">—</span>
+                  {% endif %}
+                </td>
+                <td data-label="Warnings">
+                  {% if source.feed_warnings %}
+                    <span class="warning-text" title="{{ source.feed_warnings }}">{{ source.feed_warnings|truncatechars:80 }}</span>
+                  {% else %}
+                    <span class="muted">—</span>
+                  {% endif %}
+                </td>
+                <td
+                  data-label="Missing geo info"
+                  data-field="missing-geo"
+                  class="status-cell {% if source.missing_geo_information == False %}status-success{% elif source.missing_geo_information == None %}status-unknown{% else %}status-failure{% endif %}"
+                >
+                  {% if source.missing_geo_information == False %}
+                    <span class="badge badge-good">No</span>
+                  {% elif source.missing_geo_information == None %}
+                    <span class="badge badge-unknown">Unknown</span>
+                  {% else %}
+                    <span class="badge badge-danger">Yes</span>
+                  {% endif %}
+                </td>
+                <td
+                  data-label="Last fetch status"
+                  data-field="fetch-status"
+                  class="status-cell {% if source.last_fetch_status %}status-success{% elif source.last_fetch_status == None %}status-unknown{% else %}status-failure{% endif %}"
+                >
+                  {% if source.last_fetch_status %}
+                    <span class="badge badge-good">OK</span>
+                  {% elif source.last_fetch_status == None %}
+                    <span class="badge badge-unknown">Unknown</span>
+                  {% else %}
+                    <span class="badge badge-danger">Failed</span>
+                  {% endif %}
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <p id="filter-empty-state" class="empty-state" hidden>No providers match this filter.</p>
+    {% else %}
+      <p class="empty-state">No sources available.</p>
+    {% endif %}
+  </section>
 
-{% if list_of_sources %}
-      <table id="source_feed_status_table">
-        <tr>
-          <th>Logo</th>
-          <th>Source ID</th>
-          <th>Name</th>
-          <th>Country</th>
-          <th>Source official?</th>
-           <th>Feed-URL</th>
-          <th>Status</th>
-          <th>last alert from</th>
-          <th>last fetch duration</th>
-           <th>warnings</th>
-          <th>Missing geo Info <button id="filterMissingGeoButtonId" onclick=""> filter </button></th>
-          <th>Last fetch status <button id="filterFetchStatusButtonId" onclick=""> filter </button></th>
-        </tr>
-        {% for source in list_of_sources %}
-          <tr>
-            <td> <!--<img height="20" src={{ source.logo }} --> </td>
-            <td>{{ source.source_id }}</td>
-            <td>{{ source.name }}</td>
-            <td> {{source.authorityCountry }}</td>
-            <td>{{ source.source_is_official }} </td>
-            <td><a href={{ source.cap_alert_feed }}>Feed</a> </td>
-            <td>{{ source.cap_alert_feed_status }} </td>
-            <td>{{ source.latest_published_alert_datetime }} </td>
-            <td {% if source.last_fetch_duration.total_seconds < 5 %}class="last_fetch_duration_ok"
-                {% elif source.last_fetch_duration.total_seconds < 30 %}class="last_fetch_duration_warn"
-                {% else %}class="last_fetch_duration_slow"{% endif %}>
-                {{ source.last_fetch_duration.total_seconds|floatformat:3 }}{% if source.last_fetch_duration %}s{% endif %}</td>
-             <td>{{ source.feed_warnings }} </td>
-            <td {% if source.missing_geo_information == False %} class="last_fetch_status_success"
-                {% elif source.missing_geo_information == None %} class="last_fetch_status_unknown" {% else %}
-              class="last_fetch_status_failure" {% endif %}> {{source.missing_geo_information}} </td>
-            <td {% if source.last_fetch_status == True %} class="last_fetch_status_success"
-                {% elif source.last_fetch_status == None %} class="last_fetch_status_unknown" {% else %}
-              class="last_fetch_status_failure" {% endif %}>{{source.last_fetch_status}}</td>
-          </tr>
-        {% endfor %}
-      </table>
-  {% else %}
-    <p>Error. There are no sources</p>
-  {% endif %}
-
- {% load static %}
- <script src="{% static 'js/feed_sources_status_page_filter.js' %}"></script>
-
+  <script src="{% static 'js/feed_sources_status_page_filter.js' %}"></script>
 {% endblock %}

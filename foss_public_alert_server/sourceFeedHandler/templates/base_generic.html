@@ -1,24 +1,41 @@
+{% load static %}
 <!DOCTYPE html>
 <html lang="en">
   <head>
-    {% block title %}
-      <title></title>
-    {% endblock %}
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <!-- Add additional CSS in static file -->
-    {% load static %}
+    <title>{% block title %}Source status – FOSS Public Alert Server{% endblock %}</title>
     <link rel="stylesheet" href="{% static 'css/feed_sources_status_page.css' %}" />
-    <meta http-equiv="refresh" content="30">
+    <meta http-equiv="refresh" content="30" />
   </head>
   <body>
-    <div class="container-fluid">
-      <div class="row">
-        <div class="col-sm-2">
+    <a class="skip-link" href="#main-content">Skip to content</a>
 
+    <header class="site-header">
+      <div class="wrap header-inner">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">FPAS</span>
+          <span class="brand-text">
+            <span class="brand-name">FOSS Public Alert Server</span>
+            <span class="brand-subtitle">CAP source status</span>
+          </span>
         </div>
-        <div class="col-sm-10 ">{% block content %}{% endblock %}</div>
+        <p class="refresh-note">
+          <span class="refresh-dot" aria-hidden="true"></span>
+          Auto-refreshes every 30&nbsp;seconds
+        </p>
       </div>
-    </div>
+    </header>
+
+    <main id="main-content" class="wrap">
+      {% block content %}{% endblock %}
+    </main>
+
+    <footer class="site-footer wrap">
+      <p>
+        FOSS Public Alert Server ·
+        <a href="https://invent.kde.org/webapps/foss-public-alert-server">Project repository</a>
+      </p>
+    </footer>
   </body>
 </html>

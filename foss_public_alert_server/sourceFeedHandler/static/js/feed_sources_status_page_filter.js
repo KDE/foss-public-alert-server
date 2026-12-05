@@ -1,124 +1,118 @@
-function toggleButtonActiveClass(buttonId) {
-    const button = document.getElementById(buttonId);
-    if(button.classList.contains("active")) {
-        // button is active, set as unactive
-        button.classList.remove("active")
-    } else {
-        button.classList.add("active");
+// SPDX-FileCopyrightText: Nucleus <nucleus-ffm@posteo.de>
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+(() => {
+  "use strict";
+
+  const FILTERS = {
+    missingGeo: {
+      field: "missing-geo",
+      cookie: "filterMissingGeoOn",
+      buttonId: "filterMissingGeoButtonId",
+    },
+    fetchStatus: {
+      field: "fetch-status",
+      cookie: "filterFetchStatusOn",
+      buttonId: "filterFetchStatusButtonId",
+    },
+  };
+
+  const table = document.getElementById("source_feed_status_table");
+  if (!table || !table.tBodies.length) {
+    return;
+  }
+
+  const rows = Array.from(table.tBodies[0].rows);
+  const emptyState = document.getElementById("filter-empty-state");
+  const visibleCount = document.getElementById("visible-source-count");
+  const state = { missingGeo: false, fetchStatus: false };
+  const buttons = {};
+
+  Object.entries(FILTERS).forEach(([key, config]) => {
+    buttons[key] = document.getElementById(config.buttonId);
+  });
+
+  function getCookie(name) {
+    const entry = document.cookie
+      .split("; ")
+      .find((cookie) => cookie.startsWith(`${name}=`));
+    return entry ? decodeURIComponent(entry.slice(name.length + 1)) : null;
+  }
+
+  function setCookie(name, value) {
+    const secure = window.location.protocol === "https:" ? "; Secure" : "";
+    document.cookie = `${name}=${encodeURIComponent(value)}; Path=/; SameSite=Lax${secure}`;
+  }
+
+  function persistState() {
+    Object.entries(FILTERS).forEach(([key, config]) => {
+      setCookie(config.cookie, String(state[key]));
+    });
+  }
+
+  function isFailure(row, field) {
+    const cell = row.querySelector(`td[data-field="${field}"]`);
+    return Boolean(cell && cell.classList.contains("status-failure"));
+  }
+
+  function applyFilters() {
+    const activeFilters = Object.keys(state).filter((key) => state[key]);
+    let visibleRows = 0;
+
+    rows.forEach((row) => {
+      const visible = activeFilters.every((key) => isFailure(row, FILTERS[key].field));
+      row.hidden = !visible;
+      if (visible) {
+        visibleRows += 1;
+      }
+    });
+
+    Object.entries(FILTERS).forEach(([key, config]) => {
+      const button = buttons[key];
+      if (!button) {
+        return;
+      }
+      const active = state[key];
+      button.classList.toggle("active", active);
+      button.setAttribute("aria-pressed", String(active));
+    });
+
+    if (visibleCount) {
+      visibleCount.textContent = String(visibleRows);
     }
-}
 
-// add event listener to filter missing geo button
-const filterGeoButton = document.getElementById("filterMissingGeoButtonId");
-filterGeoButton.addEventListener("click", function () {
-    var filterValue;
-    console.log("Pressed");
+    if (emptyState) {
+      emptyState.hidden = activeFilters.length === 0 || visibleRows > 0;
+    }
+  }
 
-    const cookieValue = getSessionCookie("filterMissingGeoOn");
-    console.log(typeof cookieValue);
-    if(cookieValue == "true") {
-        filterValue = false;
-    } else {
-        filterValue = true;
-        // disable other filter
-        setSessionCookie("filterFetchStatusOn", false);
+  function toggleFilter(key) {
+    const nextValue = !state[key];
+
+    Object.keys(state).forEach((otherKey) => {
+      state[otherKey] = false;
+    });
+    state[key] = nextValue;
+
+    persistState();
+    applyFilters();
+  }
+
+  Object.entries(FILTERS).forEach(([key, config]) => {
+    const button = buttons[key];
+    if (!button) {
+      return;
     }
 
-    // Toggle filter value
-    setSessionCookie("filterMissingGeoOn", filterValue);
-    console.log(filterValue);
+    // Restore the filter state from the previous visit.
+    state[key] = getCookie(config.cookie) === "true";
+    button.addEventListener("click", () => toggleFilter(key));
+  });
 
-    const table = document.getElementById("source_feed_status_table");
-    const rows = table.getElementsByTagName("tr");
-    for (let i = 1; i < rows.length; i++) {
-        const cell = rows[i].getElementsByTagName("td")[10]; // select missing geocode colum
-        if (cell) {
-            if (filterValue && !cell.classList.contains("last_fetch_status_failure")) {
-                rows[i].style.display = "none";
-            } else {
-                rows[i].style.display = "";
-            }
-        }
-    }
-});
+  // Only one filter can be active at a time.
+  if (state.missingGeo && state.fetchStatus) {
+    state.fetchStatus = false;
+  }
 
-
-// add event listener to filter fetch status button
-const filterFetchStatusButton = document.getElementById("filterFetchStatusButtonId");
-filterFetchStatusButton.addEventListener("click", function () {
-    var filterValue;
-    console.log("Pressed");
-
-    const cookieValue = getSessionCookie("filterFetchStatusOn");
-    console.log(typeof cookieValue);
-    if(cookieValue == "true") {
-        filterValue = false;
-    } else {
-        filterValue = true;
-        setSessionCookie("filterMissingGeoOn", false);
-    }
-
-    // Toggle filter value
-    setSessionCookie("filterFetchStatusOn", filterValue);
-    console.log(filterValue);
-
-    const table = document.getElementById("source_feed_status_table");
-    const rows = table.getElementsByTagName("tr");
-    for (let i = 1; i < rows.length; i++) {
-        const cell = rows[i].getElementsByTagName("td")[11]; // select fetch status colum
-        if (cell) {
-            if (filterValue && !cell.classList.contains("last_fetch_status_failure")) {
-                rows[i].style.display = "none";
-            } else {
-                rows[i].style.display = "";
-            }
-        }
-    }
-});
-
-// On page load, apply the filter if it was set
-window.onload = function() {
-    const filterValue = getSessionCookie("filterFetchStatusOn");
-    if (filterValue === "true") {
-        const table = document.getElementById("source_feed_status_table");
-        const rows = table.getElementsByTagName("tr");
-        for (let i = 1; i < rows.length; i++) {
-            const cell = rows[i].getElementsByTagName("td")[11]; // select fetch status colum
-            if (cell) {
-                if (filterValue && !cell.classList.contains("last_fetch_status_failure")) {
-                    rows[i].style.display = "none";
-                } else {
-                    rows[i].style.display = "";
-                }
-            }
-        }
-    };
-
-    const geoFilterValue = getSessionCookie("filterMissingGeoOn");
-    if (geoFilterValue === "true") {
-        const table = document.getElementById("source_feed_status_table");
-        const rows = table.getElementsByTagName("tr");
-        for (let i = 1; i < rows.length; i++) {
-            const cell = rows[i].getElementsByTagName("td")[10]; // select missing geocode colum
-            if (cell) {
-                if (geoFilterValue && !cell.classList.contains("last_fetch_status_failure")) {
-                    rows[i].style.display = "none";
-                } else {
-                    rows[i].style.display = "";
-                }
-            }
-        }
-    }
-};
-
-// Function to set a session cookie
-function setSessionCookie(name, value) {
-    document.cookie = `${name}=${value}; Secure; SameSite=Strict; path=/;`;
-}
-
-// Function to get a session cookie
-function getSessionCookie(name) {
-    const value = `; ${document.cookie}`;
-    const parts = value.split(`; ${name}=`);
-    if (parts.length === 2) return parts.pop().split(';').shift();
-}
+  applyFilters();
+})();
