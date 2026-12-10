@@ -6,7 +6,7 @@ import os
 import xml
 import xml.etree.ElementTree as ET
 from abc import ABC, abstractmethod
-from datetime import datetime, timezone
+from datetime import datetime
 import requests_cache
 import json
 import warnings
@@ -107,7 +107,7 @@ class AbstractCAPParser(ABC):
             # do not store empty warnings if we just checked for changes
             store_warnings = False
         except ET.ParseError as e:
-            logger.exception(f"{self.feed_source.source_id} - failed to parse CAP alert message XML:", exc_info=e)
+            logger.exception(f"{self.feed_source.source_id} - failed to parse CAP alert message XML:")
             warnings.warn(f"Failed to parse CAP alert message XML {e}")
             CAPFeedSource.objects.filter(id=self.feed_source.id).update(last_fetch_status=False)
         except DatabaseWritingException as e:
@@ -122,7 +122,7 @@ class AbstractCAPParser(ABC):
             CAPFeedSource.objects.filter(id=self.feed_source.id).update(last_fetch_status=False)
             warnings_list.append("Malformed CAP message")
         except Exception as e:
-            logger.exception(f"Something went wrong while getting the feed {self.feed_source.source_id}", exc_info=e)
+            logger.exception(f"Something went wrong while getting the feed {self.feed_source.source_id}")
             CAPFeedSource.objects.filter(id=self.feed_source.id).update(last_fetch_status=False)
             # add exceptions to warnings_lis
             warnings_list.append(str(e))
@@ -148,10 +148,10 @@ class AbstractCAPParser(ABC):
             return None
 
         # check that the path is not outside the data_root directory
-        if not code_file.is_relative_to(data_root) or not code_file.is_file():
+        if not code_file.is_relative_to(data_root):
             return None
 
-        if code_file.is_file:
+        if code_file.is_file():
             with open(code_file) as f:
                 return json.load(f)
 
@@ -321,7 +321,7 @@ class AbstractCAPParser(ABC):
                 issue_time=sent_time,
                 msg_type=cap_msg.msg_type(),
                 status=cap_msg.status(),
-                event=cap_info.event()[:255],
+                event=cap_info.event()[:255] if cap_info.event() else None,
                 severity=cap_info.severity(),
                 urgency=cap_info.urgency(),
                 area=polygon
@@ -356,6 +356,9 @@ class AbstractCAPParser(ABC):
         except NoGeographicDataAvailableException as e:
             #warnings.warn(f"Unknown geometry code:[{self.feed_source.source_id}] - {str(e)} - skipping")
             logger.exception(f"Unknown geometry code:[{self.feed_source.source_id}]- skipping", exc_info=e)
+        except CAPException as e:
+            warnings.warn(f"CAP Exception error:[{self.feed_source.source_id}] - {str(e)} - skipping")
+            logger.exception(f"Parameter error:[{self.feed_source.source_id}] skipping", exc_info=e)
 
     def record_unchanged_alert(self, alert_id: str):
         """
