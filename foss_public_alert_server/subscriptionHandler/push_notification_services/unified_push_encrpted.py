@@ -16,7 +16,17 @@ from ..exceptions import PushNotificationException, PushNotificationTimeoutExcep
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-session = Session()
+
+class NoRedirectSession(Session):
+    """
+    A class to disable redirects as this creates a risk of redirecting
+    from a public domain to a local one again
+    """
+    def send(self, request, **kwargs):
+        kwargs["allow_redirects"] = False
+        return super().send(request, **kwargs)
+
+session = NoRedirectSession()
 
 
 def create_subscription(token, bbox, data, user_agent):

@@ -3,15 +3,14 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import logging
+
 from datetime import datetime, timezone
 import json
 import uuid
-from ipaddress import ip_address
+
 from json import loads
-import tldextract
 
 from django.core.exceptions import ValidationError
-from django.core.validators import URLValidator
 from django.http import HttpResponse, HttpResponseBadRequest, JsonResponse, HttpResponseNotFound
 from django.contrib.gis.geos import Polygon
 from django.views.decorators.http import require_http_methods
@@ -22,6 +21,7 @@ from .models import Subscription
 from .exceptions import PushNotificationCheckFailed, PushNotificationException, UnifiedPushTokenValidationException
 from .push_notification_services import unified_push, unified_push_encrpted, apn, firebase
 from configuration.models import AppSetting
+from .push_notification_services.push_tools import validate_unified_push_token
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -64,46 +64,8 @@ def subscribe(request):
         return HttpResponseBadRequest("Invalid HTTP method")
 
 
-def validateUnifiedPushToken(token):
-    """
-    check if the given UnifiedPush token is a valid non-local URL and not from a blacklisted server
-    :param token: the UnifiedPush endpoint to check
-    :return: None
-    :raise UnifiedPushTokenValidationException if the URL is invalid or blacklisted
-    """
 
-    # check for syntactically invalid URLs or wrong scheme
-    validator = URLValidator(schemes=["https"])
-    try:
-        validator(token)
-    except ValidationError:
-        raise UnifiedPushTokenValidationException("UnifiedPush endpoint is not a valid https: URL")
 
-    extracted_domain = tldextract.extract(token)
-    if extracted_domain.subdomain:
-        push_server_url = f"{extracted_domain.subdomain}.{extracted_domain.domain}.{extracted_domain.suffix}"
-    elif extracted_domain.suffix:
-        push_server_url = f"{extracted_domain.domain}.{extracted_domain.suffix}"
-    else:
-        push_server_url = extracted_domain.domain
-    logger.debug(push_server_url)
-
-    # check for local IP addresses
-    try:
-        ip = ip_address(push_server_url)
-        if not ip.is_global:
-            raise UnifiedPushTokenValidationException("Local IP address is not a valid UnifiedPush endpoint.")
-    except ValueError:
-        # not an IP address: must have a TLD then
-        if not extracted_domain.suffix:
-            raise UnifiedPushTokenValidationException("Invalid UnifiedPush URL")
-        pass
-
-    # ntfy.sh allows us to publish 250 msg per day and stops sending acks afterward
-    # which results in a timeout exceptions after 10s
-    blacklisted_server = ["ntfy.sh"]
-    if blacklisted_server.__contains__(push_server_url):
-        raise UnifiedPushTokenValidationException(f"Your UnifiedPush Server {push_server_url} is blocked. We can not reliably deliver push notifications to this server. Please choose another one.")
 
 
 @require_http_methods(["POST"])
@@ -162,11 +124,11 @@ def add_new_subscription(request):
 
         match push_service:
             case "UNIFIED_PUSH": #@TODO use the enum instead of a string
-                validateUnifiedPushToken(token)
+                validate_unified_push_token(token)
                 s = unified_push.create_subscription(token, bbox, user_agent)
                 test_push = unified_push.send_notification(s.token, json.dumps(msg), persist_failures=False)
             case "UNIFIED_PUSH_ENCRYPTED":
-                validateUnifiedPushToken(token)
+                validate_unified_push_token(token)
                 s = unified_push_encrpted.create_subscription(token, bbox, data, user_agent)
                 if isinstance(s, HttpResponse):
                     return s
@@ -268,11 +230,11 @@ def update_subscription(request):
         match s.push_service:
             case Subscription.PushServices.UNIFIED_PUSH:
                 if token is not None:
-                    validateUnifiedPushToken(token)
+                    validate_unified_push_token(token)
                     res = unified_push.update_subscription(s, token)
             case Subscription.PushServices.UNIFIED_PUSH_ENCRYPTED:
                 if token is not None:
-                    validateUnifiedPushToken(token)
+                    validate_unified_push_token(token)
                 res = unified_push_encrpted.update_subscription(s, data, subscription_id)
             case Subscription.PushServices.APN:
                 res = apn.update_subscription(data)

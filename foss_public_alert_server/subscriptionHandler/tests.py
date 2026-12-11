@@ -4,6 +4,9 @@
 import datetime
 import json
 import logging
+from unittest import mock
+import socket
+
 import requests
 
 from django.contrib.gis.geos import Polygon
@@ -11,8 +14,10 @@ from django.test import TestCase
 from django.test import Client
 
 from alertHandler.models import Alert
+from .exceptions import UnifiedPushTokenValidationException, PushNotificationException
 from .models import Subscription, ConnectionFlag
 from .tasks import remove_old_subscription
+from .views import validate_unified_push_token
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -325,3 +330,64 @@ class SubscriptionHandlerTestsCase(TestCase):
         response = self.client.put(f'/subscription/?subscription_id={sub_id}', json.dumps(data),
                                    content_type="application/json", headers={"user_agent": "FPAS/1.0.0 (testing)"})
         self.assertContains(response, "unknown VAPID key", status_code=401)
+
+
+    def test_validate_public_address_blocked_address_rejected(self):
+        url_blocked_https = "https://ntfy.sh/up1234"
+
+        with self.assertRaises(UnifiedPushTokenValidationException):
+            validate_unified_push_token(url_blocked_https)
+
+    @mock.patch("subscriptionHandler.push_notification_services.push_tools.socket.getaddrinfo")
+    def test_temporary_dns_failure_is_retryable(self, getaddrinfo):
+        getaddrinfo.side_effect = socket.gaierror(
+            socket.EAI_AGAIN,
+            "Temporary failure in name resolution",
+        )
+        with self.assertRaises(PushNotificationException):
+            validate_unified_push_token("https://push.example.com/up1234?up=1h")
+
+    @mock.patch("subscriptionHandler.push_notification_services.push_tools.socket.getaddrinfo")
+    def test_hostname_resolving_to_link_local_is_rejected(self, getaddrinfo):
+        getaddrinfo.return_value = [
+            (socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", ("169.254.169.254", 443))
+        ]
+        with self.assertRaises(UnifiedPushTokenValidationException):
+            validate_unified_push_token("https://169.254.169.254.nip.io/push")
+
+    @mock.patch("subscriptionHandler.push_notification_services.push_tools.socket.getaddrinfo")
+    def test_hostname_resolving_to_public_is_accepted(self, getaddrinfo):
+        getaddrinfo.return_value = [
+            (socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", ("85.215.55.234", 443))
+        ]
+        self.assertIsNone(validate_unified_push_token("https://push.alerts.kde.org/push123"))
+
+    @mock.patch("subscriptionHandler.push_notification_services.push_tools.socket.getaddrinfo")
+    def test_hostname_resolving_to_local_ipv6_is_rejected(self, getaddrinfo):
+        getaddrinfo.return_value = [
+            (socket.AF_INET6, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", ("::1", 443, 0, 0))
+        ]
+        with self.assertRaises(UnifiedPushTokenValidationException):
+            validate_unified_push_token("https://example.com")
+
+    @mock.patch("subscriptionHandler.push_notification_services.push_tools.socket.getaddrinfo")
+    def test_hostname_resolving_to_scoped_address_rejected(self, getaddrinfo):
+        getaddrinfo.return_value = [
+            (socket.AF_INET6, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", ("fe80::1%eth0", 443, 0, 2))
+        ]
+        with self.assertRaises(UnifiedPushTokenValidationException):
+            validate_unified_push_token("https://example.com")
+
+    @mock.patch("subscriptionHandler.push_notification_services.push_tools.socket.getaddrinfo")
+    def test_hostname_resolving_to_local_address_rejected(self, getaddrinfo):
+        getaddrinfo.return_value = [
+            (socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", ("127.0.0.1", 443))
+        ]
+        with self.assertRaises(UnifiedPushTokenValidationException):
+            validate_unified_push_token("https://localhost:8000")
+
+    @mock.patch("subscriptionHandler.push_notification_services.push_tools.socket.getaddrinfo")
+    def test_dns_timeout_is_retryable(self, getaddrinfo):
+        getaddrinfo.side_effect = TimeoutError("timed out")
+        with self.assertRaises(PushNotificationException):
+            validate_unified_push_token("https://push.example.com/123")

@@ -17,6 +17,8 @@ from .push_notification_services import unified_push, apn, firebase, unified_pus
 
 from prometheus_client import Counter
 
+from .push_notification_services.push_tools import validate_unified_push_token
+
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
@@ -94,7 +96,7 @@ class NotificationBaseTask(Task):
             # The push notification subscription on the push server expired,
             # we can not push anymore to this server
             logger.debug(f"Subscription {subscription_id} has an expired push registration. Deleting.")
-            Subscription.objects.get(id=subscription_id).delete()
+            Subscription.objects.filter(id=subscription_id).delete()
 
     def on_success(self, retval, task_id, args, kwargs) -> None:
         """The notification was successful.

@@ -30,7 +30,7 @@ def send_notification(distributor_url, payload: json, persist_failures: bool = T
     """
     try:
         checkTimeoutFlag(distributor_url)
-        res = requests.post(distributor_url, payload, timeout=10)
+        res = requests.post(distributor_url, payload, timeout=10, allow_redirects=False)
         if res.status_code == 429:
             # rate limited
             if persist_failures:
