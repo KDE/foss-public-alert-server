@@ -186,9 +186,9 @@ DEFAULT_SETTINGS = [
     ["NUMBER_OF_PUSH_ERRORS_BEFORE_DELETING", "int", 10],
 
     # server config for clients
-    ["OPERATOR", "char", "Example"],
-    ["PRIVACY_NOTICE", "char", "https://example.com"],
-    ["TERMS_OF_SERVICE", "char", "https://example.com"],
+    ["OPERATOR", "char",  os.environ.get('SERVER_OPERATOR', 'https://example.com')],
+    ["PRIVACY_NOTICE", "char", os.environ.get('URL_PRIVACY_NOTICE', 'https://example.com')],
+    ["TERMS_OF_SERVICE", "char", os.environ.get('URL_TERMS_OF_SERVICE', 'https://example.com')],
 
     # defines which push services the server is capable of
     ["SUPPORT_UNIFIED_PUSH", "bool", True],

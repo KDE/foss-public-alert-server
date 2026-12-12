@@ -1,7 +1,6 @@
 # SPDX-FileCopyrightText: 2022 Volker Krause <vkrause@kde.org>
+# SPDX-FileCopyrightText: 2026 Nucleus <nucleus-ffm@posteo.de>
 # SPDX-License-Identifier: CC0-1.0
-
-# WARNING: For development only, not safely configured for deployments!!
 
 name: "foss-public-alert-server"
 
@@ -12,94 +11,184 @@ volumes:
   app-cap:
   prometheus-data:
   grafana-data:
+  amqp:
 
 services:
   db:
     image: postgis/postgis:14-3.2
-    restart: always
+    restart: unless-stopped
     environment:
-      - POSTGRES_PASSWORD=password
-      - POSTGRES_DB=foss-public-alert-server
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?Postgres password is missing}
+      - POSTGRES_DB=${POSTGRES_DB:-foss-public-alert-server}
+      - POSTGRES_USER=${POSTGRES_USER:-postgres}
     volumes:
       - db:/var/lib/postgresql/data
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-foss-public-alert-server}" ]
+      start_period: 30s
+      interval: 30s
+      timeout: 10s
+      retries: 5
 
   amqp:
-    image: rabbitmq:4.2 # FIXME version pin until celery / kombu fixes support for >= 4.3
-    restart: always
+    image: rabbitmq:4.2
+    restart: unless-stopped
+    volumes:
+      - amqp:/var/lib/rabbitmq
+    healthcheck:
+      test: rabbitmq-diagnostics -q ping
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
 
   aggregator:
-    image: invent-registry.kde.org/webapps/foss-public-alert-server/foss-public-alert-server
-    build:
-      context: ../foss_public_alert_server
-      dockerfile: ../foss_public_alert_server/Containerfile
+    image: invent-registry.kde.org/webapps/foss-public-alert-server/foss-public-alert-server:latest
     depends_on:
-      - db
-    restart: always
+      db:
+        condition: service_healthy
+      amqp:
+        condition: service_healthy
+    restart: unless-stopped
     environment:
-      - AMQP_URL=amqp://amqp
-      - DJANGO_STATIC_ROOT=/app/static
-      - DJANGO_MEDIA_ROOT=/app/cap
-      - DJANGO_DEBUG=True
       - POSTGRES_HOST=db
-      - POSTGRES_DATABASE=foss-public-alert-server
-      - POSTGRES_USER=postgres
-      - POSTGRES_PASSWORD=password
-    ports:
-      - "127.0.0.1:3032:3032"
+      - AMQP_URL=amqp://amqp
+      - DJANGO_STATIC_ROOT=${STATIC_ROOT:-/app/static}
+      - DJANGO_MEDIA_ROOT=${MEDIA_ROOT:-/app/cap}
+      - DJANGO_DEBUG=False # This must be false for production setups
+      # The DJANGO_* settings are read as DJANOG_* on the current branch (an
+      # old typo, fixed on the bugfixes branch). Set both spellings so the
+      # image works before and after that merge.
+      # TODO: Remove typo version as soon as fix is merged
+      - DJANGO_ALLOWED_HOSTS=${ALLOWED_HOSTS:-localhost;127.0.0.1}
+      - DJANOG_ALLOWED_HOSTS=${ALLOWED_HOSTS:-localhost;127.0.0.1}
+      - DJANGO_CSRF_TRUSTED_ORIGINS=${CSRF_TRUSTED_ORIGINS:-}
+      - DJANOG_CSRF_TRUSTED_ORIGINS=${CSRF_TRUSTED_ORIGINS:-}
+      # Set to a truthy value when running behind a reverse proxy that sets
+      # X-Forwarded-* headers (the bundled httpd does not need this). Keep the
+      # default empty so settings.py does not treat a "False" string as truthy.
+      - DJANGO_USE_X_FORWARDED=${USE_X_FORWARDED:-}
+      - POSTGRES_DATABASE=${POSTGRES_DB:-foss-public-alert-server}
+      - POSTGRES_USER=${POSTGRES_USER:-postgres}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (see env.example)}
+      - WEB_PUSH_CONTACT=${WEB_PUSH_CONTACT:?Set WEB_PUSH_CONTACT in .env (see env.example}
+
+      # Use the provided skript to generate a new Django and webpush secrets
+      # Remove second entry as soon as typo in the config is fixed
+      - DJANGO_SECRET_KEY=${DJANGO_SECRET_KEY:?Set DJANGO_SECRET_KEY in .env (see env.example)}
+      - DJANOG_SECRET_KEY=${DJANGO_SECRET_KEY:?Set DJANGO_SECRET_KEY in .env (see env.example)}
+      - WEB_PUSH_CONFIG_PRIVATE_KEY=${WEB_PUSH_CONFIG_PRIVATE_KEY:?Set WEB_PUSH_CONFIG_PRIVATE_KEY in .env (see env.example)}
+      - WEB_PUSH_CONFIG_PUBLIC_KEY=${WEB_PUSH_CONFIG_PUBLIC_KEY:?Set WEB_PUSH_CONFIG_PUBLIC_KEY in .env (see env.example)}
+
+      - SERVER_OPERATOR=${SERVER_OPERATOR:-https://example.com}
+      - URL_PRIVACY_NOTICE=${URL_PRIVACY_NOTICE:-https://example.com}
+      - URL_TERMS_OF_SERVICE=${URL_TERMS_OF_SERVICE:-https://example.com}
+      - LOGLEVEL=${LOGLEVEL:-info}
     volumes:
       - app-cap:/app/cap
       - app-static:/app/static
       - feeder-cache:/app/cache
     read_only: true
     tmpfs: [ /tmp ]
+    # Define a health check to see if the aggregator started successfully
+    healthcheck:
+        test: [ "CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/config/server_status', timeout=5)" ]
+        interval: 30s
+        timeout: 10s
+        retries: 5
+        start_period: 60s
 
   pgtileserv:
     image: docker.io/pramsey/pg_tileserv:latest
     environment:
-      - DATABASE_URL=postgres://postgres:password@db/foss-public-alert-server
+      - DATABASE_URL=postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (see .env.example)}@db/${POSTGRES_DB:-foss-public-alert-server}
       - TS_BASEPATH=/tileserv/
+    restart: unless-stopped
     depends_on:
-      - db
+      db:
+        condition: service_healthy
 
   pgfeatureserv:
     image: docker.io/pramsey/pg_featureserv:latest
     environment:
-      - DATABASE_URL=postgres://postgres:password@db/foss-public-alert-server
+      - DATABASE_URL=postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (see .env.example)}@db/${POSTGRES_DB:-foss-public-alert-server}
       - PGFS_SERVER_BASEPATH=/featureserv/
       - PGFS_DATABASE_TABLEINCLUDES=public.alertHandler_alert
     depends_on:
-      - db
+      db:
+        condition: service_healthy
 
   httpd:
     image: httpd:2.4-bullseye
     depends_on:
-      - aggregator
-    restart: always
+      aggregator:
+        condition: service_healthy
+    restart: unless-stopped
     volumes:
-      - app-cap:/srv/www/foss-public-alert-server/cap
-      - app-static:/srv/www/foss-public-alert-server/static
-      - ./httpd.conf:/usr/local/apache2/conf/httpd.conf
+      - app-cap:/srv/www/foss-public-alert-server/cap:ro
+      - app-static:/srv/www/foss-public-alert-server/static:ro
+      - ./httpd.conf:/usr/local/apache2/conf/httpd.conf:ro
+    networks:
+      default:
+      proxy_network:
+        aliases:
+          - foss-public-alert-server-httpd
+
+  httpd-admin:
+    image: httpd:2.4-bullseye
+    depends_on:
+      aggregator:
+        condition: service_healthy
+      grafana:
+        condition: service_healthy
+    restart: unless-stopped
+    volumes:
+      - app-static:/srv/www/foss-public-alert-server/static:ro
+      - ./httpd-admin.conf:/usr/local/apache2/conf/httpd.conf:ro
     ports:
-      - "127.0.0.1:8000:80"
+      # If you decide to expose the admin panels, make sure to secure them
+      # With this configuration, the admin panel are only locally accessible
+      - "127.0.0.1:8080:8080"
 
   celeryexporter:
-    image: danihodovic/celery-exporter
+    image: danihodovic/celery-exporter:latest
     depends_on:
-      - aggregator
-    restart: always
+      aggregator:
+        condition: service_healthy
+    restart: unless-stopped
     environment:
       - CE_BROKER_URL=amqp://amqp
 
   prometheus:
     image: prom/prometheus:latest
+    restart: unless-stopped
     volumes:
-      - ./prometheus.yml:/etc/prometheus/prometheus.yml
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - prometheus-data:/prometheus
 
   grafana:
     image: grafana/grafana:latest
+    restart: unless-stopped
     environment:
-      - GF_SERVER_ROOT_URL=http://localhost:8000/grafana
+      - GF_SERVER_ROOT_URL=${GRAFANA_ROOT_URL:-http://localhost:8080/grafana}
       - GF_SERVER_SERVE_FROM_SUB_PATH=true
+      - GF_SECURITY_ADMIN_USER=${GRAFANA_ADMIN_USER:-admin}
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:?GRAFANA_ADMIN_PASSWORD must be set! See env.example}
+      - GF_USERS_ALLOW_SIGN_UP=false
+      - GF_AUTH_ANONYMOUS_ENABLED=false
+    # - GF_SECURITY_COOKIE_SECURE=true # set only if you are using a custom config where Grafana is public and served via HTTPS
     volumes:
       - grafana-data:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    healthcheck:
+      test: [ "CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:3000/api/health || exit 1" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+networks:
+  default:
+  proxy_network:
+    external: true

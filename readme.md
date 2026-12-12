@@ -155,7 +155,91 @@ The aggregator service is started as follows for local development:
 
 
 #### Production deployment
-The default config is for _development only_, and not safely configured for deployments! We will provide a production 
-ready version in the future.
+This manual provides you the basic instructions to deploy the FOSS Public Alert Server for a production setup. Be aware that this will not cover HTTPS, Backups and hardening. Use a reverse proxy like [caddy](https://caddyserver.com/docs/quick-starts/reverse-proxy) to handle HTTPS and domains. While we are working on bringing the FOSS Public Alert Server to a stable state, and provide an easy to use setup-config, we are not yet that far. So only  deploy this server if you have a good understanding what you are doing and how to do it safely and keep an eye on the updates of the server.
 
-For a production deployment, you'll likely want to put this application behind an HTTP server. More information can be found in the [Django deployment documentation](https://docs.djangoproject.com/en/5.0/howto/deployment/).
+##### 1. Get container compose file
+```
+git clone https://invent.kde.org/webapps/foss-public-alert-server
+cd foss-public-alert-server/compose
+```
+##### 2. Copy example env file 
+
+``` 
+cp env.example .env
+```
+
+##### 3. Generate Keys
+
+The deployment setup needs secret keys. For maximum transparency, we decided to let you generate the keys yourself. The following command start a slim python container, installs some basic requirements and then generates the Django secret key and the WebPush keys. The container is only used for generating keys. Use the printed keys in you .env file. Keep these keys private. 
+
+``` 
+docker run --rm python:3.12-slim sh -c '
+  pip install -q --disable-pip-version-check --root-user-action=ignore \
+      "Django>=5.2,<6.0" "py-vapid==1.9.4" >/dev/null 2>&1 &&
+  python - <<"PY"
+import secrets
+from django.core.management.utils import get_random_secret_key
+from py_vapid import Vapid
+from py_vapid.utils import b64urlencode
+from cryptography.hazmat.primitives import serialization
+
+vapid = Vapid()
+vapid.generate_keys()
+private = b64urlencode(
+    vapid.private_key.private_numbers().private_value.to_bytes(32, "big")
+)
+public = b64urlencode(
+    vapid.public_key.public_bytes(
+        serialization.Encoding.X962,
+        serialization.PublicFormat.UncompressedPoint,
+    )
+)
+print("---------------- GENERATED KEYS - KEEP THEM PRIVATE ------------------------")
+print("DJANGO_SECRET_KEY=" + get_random_secret_key())
+print("WEB_PUSH_CONFIG_PRIVATE_KEY=" + private)
+print("WEB_PUSH_CONFIG_PUBLIC_KEY=" + public)
+print("POSTGRES_PASSWORD=" + secrets.token_hex(32))
+print("GRAFANA_ADMIN_PASSWORD=" + secrets.token_hex(32))
+PY
+'
+```
+##### Fill in `.env` file
+Enter the generated keys in the env file and fill out all other required or optional fields
+
+##### Start containers
+Either use Podman compose or docker compose to start the container
+
+```
+# with docker
+docker compose up -d 
+# with podman
+podman compose up -d
+```
+
+##### Create admin user
+Wait for the container to start. After the container is up, you have to generate you admin user with:
+```
+docker exec -it foss-public-alert-server-aggregator-1 uv run manage.py createsuperuser
+```
+
+##### Server is up and running
+The server should be now up and running.
+
+#### Reverse proxy and TLS
+Make sure you also set up your reverse proxy. Do not expose the admin panels the public. 
+Here is an example configuration entry for Caddy. This is only an idea how it could be done. Adapt it to your needs. Make sure caddy is in the same docker network as httpd. In this case create a new docker network `proxy_network` and add it to you caddy docker compose. 
+
+``` 
+alerts.example.org {
+    encode zstd gzip
+    reverse_proxy foss-public-alert-server-httpd:80
+}
+```
+
+#### Access admin panel and monitoring
+The default production configuration does nto expose the /admin /flower /grafana to the public. Instead, it is only served locally. Use an SSH tunnel for accessing these endpoint e.g. with `ssh -N -L 8080:127.0.0.1:8080 admin@your-server`
+
+#### Updating / maintaining
+So far, there is no stable public release of the FOSS Public Alert Server. We are constantly working on improving it and fixing issues. Keep that in mind if you want to deploy you own server. Try to stay up-to-date with the latest version. Keep in mind, that there still be changes regular, and we can not yet provide a stable release or clean deployment experience. It is recommended to join our matrix chat to follow the development process.
+
+You might also want to pin the versions of the container and not use `:latest` to prevent supply-chain attacks.
