@@ -10,7 +10,10 @@ from celery import shared_task, Task
 from alertHandler.models import Alert
 from requests import ReadTimeout, RequestException, HTTPError, ConnectionError
 
+from django.db.models import Count
+
 from .exceptions import PushNotificationException, PushNotificationExpiredException
+from .metrics import observe_subscription_deleted, set_subscription_count
 from .models import ConnectionFlag, Subscription
 from configuration.models import AppSetting
 from .push_notification_services import unified_push, apn, firebase, unified_push_encrpted
@@ -60,6 +63,7 @@ def remove_old_subscription():
             pass
         subscription.delete()
         push_expire_metric.labels("inactive").inc(1)
+        observe_subscription_deleted("inactive")
 
 
 class NotificationBaseTask(Task):
@@ -90,6 +94,7 @@ class NotificationBaseTask(Task):
                 logger.debug(f"Subscription {subscription_id} has reached the max error number. Deleting.")
                 subscription.delete()
                 push_expire_metric.labels("error").inc(1)
+                observe_subscription_deleted("error")
             else:
                 subscription.save()
         elif isinstance(exc, PushNotificationExpiredException):
@@ -97,6 +102,7 @@ class NotificationBaseTask(Task):
             # we can not push anymore to this server
             logger.debug(f"Subscription {subscription_id} has an expired push registration. Deleting.")
             Subscription.objects.filter(id=subscription_id).delete()
+            observe_subscription_deleted("expired")
 
     def on_success(self, retval, task_id, args, kwargs) -> None:
         """The notification was successful.
@@ -183,3 +189,20 @@ def expire_connection_flags() -> None:
     """
     cutoff_time = datetime.now(timezone.utc) - timedelta(days=60)
     ConnectionFlag.objects.filter(set_time_stamp__lt=cutoff_time).delete()
+
+
+@shared_task(name="task.update_subscription_metrics")
+def update_subscription_metrics() -> None:
+    """
+    Refresh the active subscription gauge used by Prometheus/Grafana.
+
+    The per-client counters are updated on the request path. The total number
+    of active subscriptions is a snapshot, so it is refreshed periodically from
+    the database.
+    """
+    counts = {
+        row["push_service"]: row["count"]
+        for row in Subscription.objects.values("push_service").annotate(count=Count("id"))
+    }
+    for push_service in Subscription.PushServices:
+        set_subscription_count(push_service.name.lower(), counts.get(push_service.value, 0))

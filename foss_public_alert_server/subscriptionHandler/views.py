@@ -19,6 +19,9 @@ from django.conf import settings
 
 from .models import Subscription
 from .exceptions import PushNotificationCheckFailed, PushNotificationException, UnifiedPushTokenValidationException
+from .metrics import (MAX_USER_AGENT_LENGTH, observe_subscription_created,
+                      observe_subscription_deleted, observe_subscription_heartbeat,
+                      subscription_push_service_label)
 from .push_notification_services import unified_push, unified_push_encrpted, apn, firebase
 from configuration.models import AppSetting
 from .push_notification_services.push_tools import validate_unified_push_token
@@ -77,11 +80,9 @@ def add_new_subscription(request):
     """
     try:
         data = loads(request.body)
-        user_agent = None
-        try:
-             user_agent = request.META['HTTP_USER_AGENT']
-        except KeyError:
-            pass
+        user_agent = request.META.get('HTTP_USER_AGENT')
+        if user_agent:
+            user_agent = user_agent[:MAX_USER_AGENT_LENGTH]
 
         # check if request has the right parameter
         if ('min_lat' not in data or
@@ -152,6 +153,7 @@ def add_new_subscription(request):
 
         if test_push is not None and 200 <= test_push.status_code <= 299 and s is not None:
             s.save()
+            observe_subscription_created(s.user_agent, subscription_push_service_label(s))
         else:
             raise PushNotificationCheckFailed("push config is invalid")
 
@@ -185,6 +187,7 @@ def unsubscribe(request):
         subscription_id = request.GET.get('subscription_id')
         subscription = Subscription.objects.get(id=subscription_id)
         subscription.delete()
+        observe_subscription_deleted("unsubscribe")
         return HttpResponse("successfully unsubscribed")
     except ValidationError:
         return HttpResponseBadRequest("invalid subscription id")
@@ -212,8 +215,9 @@ def update_subscription(request):
         return HttpResponseNotFound("Subscription has expired. You must register again!")
 
     s.last_heartbeat = datetime.now(timezone.utc)
-    if 'HTTP_USER_AGENT' in request.META:
-        s.user_agent = request.META['HTTP_USER_AGENT']
+    user_agent = request.META.get('HTTP_USER_AGENT')
+    if user_agent:
+        s.user_agent = user_agent[:MAX_USER_AGENT_LENGTH]
 
     # if request contains token, handle update request
     data = {}
@@ -244,6 +248,7 @@ def update_subscription(request):
                 logger.debug("Not supported push service")
                 return HttpResponseBadRequest('something went wrong')
         s.save()
+        observe_subscription_heartbeat(s.user_agent, subscription_push_service_label(s))
     except UnifiedPushTokenValidationException as e:
         logger.debug(f"Invalid UnifiedPush token update: {token} - {e.reason}")
         return HttpResponseBadRequest(e.reason)

@@ -7,6 +7,7 @@ import xml
 import xml.etree.ElementTree as ET
 from abc import ABC, abstractmethod
 from datetime import datetime
+import time
 import requests_cache
 import json
 import warnings
@@ -42,6 +43,10 @@ socket.setdefaulttimeout(10)
 
 feed_alert_count_metric = Gauge('fpas_alert_count', 'Active alerts in a CAP feed', ['feed'], multiprocess_mode='mostrecent')
 feed_fetch_duration_metric = Gauge('fpas_feed_fetch_time', 'CAP feed fetch time', ['feed'], multiprocess_mode='mostrecent')
+feed_fetch_status_metric = Gauge('fpas_feed_fetch_status', 'Last CAP feed fetch succeeded', ['feed'],
+                                 multiprocess_mode='mostrecent')
+feed_last_fetch_metric = Gauge('fpas_feed_last_fetch_timestamp_seconds', 'Unix time of the last CAP feed fetch attempt',
+                               ['feed'], multiprocess_mode='mostrecent')
 
 
 class AbstractCAPParser(ABC):
@@ -68,6 +73,7 @@ class AbstractCAPParser(ABC):
         :return: None
         """
         store_warnings = True
+        fetch_status = False
         warnings_list = []
         self.list_of_current_alert_ids = []
 
@@ -101,9 +107,11 @@ class AbstractCAPParser(ABC):
                     logger.debug(f"{alert.alert_id} is no longer in the feed. Deleting...")
                     alert.delete()
 
+            fetch_status = True
         except NothingChangedException:
             logger.debug(f"{self.feed_source.source_id} - nothing changed")
             CAPFeedSource.objects.filter(id=self.feed_source.id).update(last_fetch_status=True)
+            fetch_status = True
             # do not store empty warnings if we just checked for changes
             store_warnings = False
         except ET.ParseError as e:
@@ -135,6 +143,8 @@ class AbstractCAPParser(ABC):
         fetch_duration = datetime.now() - start_time
         CAPFeedSource.objects.filter(id=self.feed_source.id).update(last_fetch_duration=fetch_duration)
         feed_fetch_duration_metric.labels(self.feed_source.source_id).set(fetch_duration.total_seconds())
+        feed_fetch_status_metric.labels(self.feed_source.source_id).set(1 if fetch_status else 0)
+        feed_last_fetch_metric.labels(self.feed_source.source_id).set(time.time())
 
     def load_geocode(self, code_name: str, code_value: str):
         """

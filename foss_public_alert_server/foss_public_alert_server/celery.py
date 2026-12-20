@@ -59,6 +59,7 @@ def execute_at_startup(sender, **k) -> None:
         sender.app.send_task('task.reload_feed_sources_and_update_database')
         logger.info("Store default settings in database...")
         sender.app.send_task('task.store_default_settings_in_database')
+        sender.app.send_task('task.update_subscription_metrics')
 
 
 # create periodic tasks to remove old subscriptions
@@ -66,6 +67,10 @@ app.conf.beat_schedule = {
     'remove_inactive_subscription_every_day_at_midnight': {
         'task': 'task.remove_old_subscriptions',
         'schedule': crontab(minute="0", hour="0"),
+    },
+    'update_subscription_metrics_every_five_minutes': {
+        'task': 'task.update_subscription_metrics',
+        'schedule': crontab(minute="*/5"),
     },
     'update_feed_sources_every_day_at_midnight': {
         'task': 'task.reload_feed_sources_and_update_database',
