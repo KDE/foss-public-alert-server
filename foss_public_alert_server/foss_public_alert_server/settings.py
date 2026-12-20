@@ -168,6 +168,14 @@ CELERY_TIMEZONE = "UTC"
 CELERY_TASK_TRACK_STARTED = True
 CELERY_TASK_TIME_LIMIT = 30 * 60
 
+# Limit the number of celery ETA tasks that are kept in memory to avoid OOM-killing the worker
+# This is read by the celery worker at start-up
+CELERY_WORKER_ETA_TASK_LIMIT = int(os.getenv('CELERY_WORKER_ETA_TASK_LIMIT', '1000'))
+
+# Recycle long-lived prefork children periodically.
+# This is read by the celery worker at start-up
+CELERY_WORKER_MAX_TASKS_PER_CHILD = int(os.getenv('CELERY_WORKER_MAX_TASKS_PER_CHILD', '1000'))
+
 # for Celery metrics exporter
 CELERY_WORKER_SEND_TASK_EVENTS = True
 CELERY_TASK_SEND_SENT_EVENT = True

@@ -151,6 +151,10 @@ can be done in or via environment variables.
 * `POSTGRES_USER`: name of the user on the PostGIS database
 * `POSTGRES_PASSWORD`: password for connecting to the PostGIS database
 
+The Celery workers can be tuned with:
+* `CELERY_WORKER_ETA_TASK_LIMIT`: maximum number of scheduled retry (ETA) tasks a worker keeps in memory (default: `1000`)
+* `CELERY_WORKER_MAX_TASKS_PER_CHILD`: number of tasks after which a worker process is recycled (default: `1000`)
+
 The aggregator service is started as follows for local development:
 
 
